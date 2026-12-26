@@ -592,6 +592,10 @@
     "done":                    "Done",
     "save_failed":             "Couldn't save your changes.",
     "load_failed":             "Couldn't load notes.",
+    "hidden_count":            "{count, plural, one {# note hidden by its label} other {# notes hidden by their labels}}",
+    "hidden_shown":            "{count, plural, one {Showing # hidden note} other {Showing # hidden notes}}",
+    "hidden_show":             "Show",
+    "hidden_hide":             "Hide",
     "toast_archived":          "Note archived",
     "toast_unarchived":        "Note unarchived",
     "toast_trashed":           "Note moved to trash",
@@ -965,7 +969,10 @@
     "delete":             "Delete Label",
     "delete_title":       "Delete this label?",
     "delete_message":     "\"{name}\" will be removed from every note. The notes themselves are kept.",
-    "empty":              "No labels yet."
+    "empty":              "No labels yet.",
+    "hide_from_notes":    "Hide from Notes",
+    "hidden_with":        "Hidden with {name}",
+    "hide_hint":          "Notes with a hidden label stay off the Notes page and the Android widget. They still show under the label, in search, Reminders and Tasks."
   },
   "trace": {
     "panel_label":         "AI coach chat",

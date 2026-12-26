@@ -842,7 +842,7 @@ function _setLabels(u, noteId, labelIds, ts) {
 
 export function listLabels(u) {
   return db.prepare(
-    `SELECT l.id, l.name, l.color, l.icon, l.position, l.created_at, l.updated_at,
+    `SELECT l.id, l.name, l.color, l.icon, l.position, l.hide_from_notes, l.created_at, l.updated_at,
             (SELECT COUNT(*) FROM note_labels nl JOIN notes n ON n.id = nl.note_id
               WHERE nl.label_id = l.id AND nl.deleted_at IS NULL
                 AND n.deleted_at IS NULL AND n.trashed_at IS NULL
@@ -850,7 +850,7 @@ export function listLabels(u) {
                   SELECT 1 FROM note_members m WHERE m.note_id = n.id AND m.user_id = l.user_id AND m.deleted_at IS NULL))) AS note_count
        FROM labels l WHERE ${userClause(u, 'l.user_id')} AND l.deleted_at IS NULL
       ORDER BY l.position ASC, l.name COLLATE NOCASE ASC`
-  ).all(...userArgs(u));
+  ).all(...userArgs(u)).map(l => ({ ...l, hide_from_notes: !!l.hide_from_notes }));
 }
 
 function _labelNameTaken(u, name, exceptId = null) {
@@ -859,26 +859,27 @@ function _labelNameTaken(u, name, exceptId = null) {
   ).get(...userArgs(u), name, exceptId);
 }
 
-export function createLabel(u, { name, color, icon } = {}) {
+export function createLabel(u, { name, color, icon, hide_from_notes } = {}) {
   const clean = String(name || '').trim().slice(0, 60);
   if (!clean) return { error: 'Label name required' };
   if (_labelNameTaken(u, clean)) return { error: 'A label with that name already exists' };
   const max = db.prepare(`SELECT MAX(position) AS p FROM labels WHERE ${userClause(u)} AND deleted_at IS NULL`).get(...userArgs(u));
   const ts = now();
   const info = db.prepare(
-    `INSERT INTO labels (user_id, name, color, icon, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(u, clean, color || null, cleanLabelIcon(icon), (max.p || 0) + 1, ts, ts);
+    `INSERT INTO labels (user_id, name, color, icon, hide_from_notes, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(u, clean, color || null, cleanLabelIcon(icon), hide_from_notes ? 1 : 0, (max.p || 0) + 1, ts, ts);
   return listLabels(u).find(l => l.id === Number(info.lastInsertRowid));
 }
 
-export function updateLabel(u, id, { name, color, icon } = {}) {
+export function updateLabel(u, id, { name, color, icon, hide_from_notes } = {}) {
   const row = db.prepare(`SELECT * FROM labels WHERE id = ? AND ${userClause(u)} AND deleted_at IS NULL`).get(id, ...userArgs(u));
   if (!row) return null;
   const nextName = name !== undefined ? String(name).trim().slice(0, 60) : row.name;
   if (!nextName) return { error: 'Label name required' };
   if (_labelNameTaken(u, nextName, id)) return { error: 'A label with that name already exists' };
-  db.prepare(`UPDATE labels SET name = ?, color = ?, icon = ?, updated_at = ? WHERE id = ?`)
-    .run(nextName, color !== undefined ? (color || null) : row.color, icon !== undefined ? cleanLabelIcon(icon) : row.icon, now(), id);
+  db.prepare(`UPDATE labels SET name = ?, color = ?, icon = ?, hide_from_notes = ?, updated_at = ? WHERE id = ?`)
+    .run(nextName, color !== undefined ? (color || null) : row.color, icon !== undefined ? cleanLabelIcon(icon) : row.icon,
+      hide_from_notes !== undefined ? (hide_from_notes ? 1 : 0) : row.hide_from_notes, now(), id);
   return listLabels(u).find(l => l.id === id);
 }
 

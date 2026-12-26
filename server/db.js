@@ -354,6 +354,8 @@ if (!columnExists('checklist_items', 'due_repeat')) db.exec(`ALTER TABLE checkli
 // When an item was ticked, for the Completed list in Tasks.
 if (!columnExists('checklist_items', 'checked_at')) db.exec(`ALTER TABLE checklist_items ADD COLUMN checked_at TEXT`);
 if (!columnExists('labels', 'icon')) db.exec(`ALTER TABLE labels ADD COLUMN icon TEXT`);
+// Hide from Notes: notes with this label stay off the Notes page (TraceApps/notetrace#52).
+if (!columnExists('labels', 'hide_from_notes')) db.exec(`ALTER TABLE labels ADD COLUMN hide_from_notes INTEGER NOT NULL DEFAULT 0`);
 // Show in Tasks: the owner's choice on notes, a member's own on note_members.
 // A checklist named Tasks (the Tasks view's own list) starts out shown.
 if (!columnExists('notes', 'in_tasks')) {

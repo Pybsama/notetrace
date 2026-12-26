@@ -67,6 +67,19 @@ export function labelAndDescendantIds(labels, labelId) {
   return [labelId, ...(labels || []).filter(l => l.id !== labelId && parts(l.name).join(SEP).toLowerCase().startsWith(prefix)).map(l => l.id)];
 }
 
+/** Ids of labels set to Hide from Notes, with every label nested under them. */
+export function hiddenLabelIds(labels) {
+  return new Set((labels || []).filter(l => l.hide_from_notes).flatMap(l => labelAndDescendantIds(labels, l.id)));
+}
+
+/** The hidden parent a label is hidden with, or null. */
+export function hiddenWith(labels, label) {
+  return (labels || []).find(l => l.hide_from_notes && l.id !== label.id && labelAndDescendantIds(labels, l.id).includes(label.id)) || null;
+}
+
+/** Whether a note stays off the Notes page: any one of its labels is hidden. */
+export const isLabelHidden = (note, hiddenIds) => hiddenIds.size > 0 && (note?.labels || []).some(id => hiddenIds.has(id));
+
 /** Labels to rename when "from" becomes "to": [{ id, name }] for nested ones. */
 export function renameNested(labels, from, to) {
   const prefix = parts(from).join(SEP).toLowerCase() + SEP;

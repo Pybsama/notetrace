@@ -11,6 +11,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - **Paste a whole list into a checklist.** Each line becomes its own item, without its bullet or number, and `- [x]` lines come in checked. One Undo takes it all back out. Before, the list went into a single item.
 - **Sort a checklist A to Z**, from More Options, with Undo. Numbers sort by value (2 before 10), and it works offline.
+- **Hide a label's notes from the Notes page.** In Edit Labels, the eye beside a label keeps its notes, pinned ones and nested labels included, off the Notes page and the Android widget, on every device. They still show under the label, in search, Reminders and Tasks, and a line on the Notes page says how many are hidden and shows them when tapped. Asked for by @adkeyz ([#52](https://github.com/TraceApps/notetrace/issues/52)).
 
 ### Changed
 

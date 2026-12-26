@@ -40,11 +40,12 @@
  *     (its client_key), and a child of a parent the server lost is
  *     answered `missing_parent` so the device sends the parent first.
  *
- *   GET /api/sync/pull?since=<ISO>[&keys=1][&ro=1]
+ *   GET /api/sync/pull?since=<ISO>[&keys=1][&ro=1][&lh=1]
  *     keys=1 (the app that sends client_key): rows come with it. Older apps
  *     store every column a row comes with, so they never get it.
  *     ro=1 (the app that knows Read Only): notes come with read_only, for
  *     the same reason left out for older apps.
+ *     lh=1 (the app that knows Hide from Notes): labels come with hide_from_notes, likewise.
  *     response: { now: 'ISO', tables: { [name]: [{ id, ...cols, updated_at, deleted_at }] },
  *                 revoked_notes: [serverNoteId, ...], chat_ids: [serverChatId, ...] }
  *     chat_ids: every chat message the account has now; the app drops the
@@ -116,7 +117,9 @@ const TABLES = {
     softDelete: true,
   },
   labels: {
-    cols: ['name', 'color', 'icon', 'position'],
+    cols: ['name', 'color', 'icon', 'position', 'hide_from_notes'],
+    // As read_only above: an app that has it pulls with lh=1.
+    optional: ['hide_from_notes'],
     parents: {},
     softDelete: true,
   },
@@ -497,6 +500,8 @@ router.get('/pull', wrap((req, res) => {
   const withKeys = req.query.keys === '1';
   // ro=1: the app knows Read Only (read_only); without it, an older app's pull leaves it out.
   const withOptional = req.query.ro === '1';
+  // lh=1: the same for a label's Hide from Notes (hide_from_notes).
+  const withLabelHide = req.query.lh === '1';
 
   const out = {};
   for (const [name, spec] of Object.entries(TABLES)) {
@@ -505,7 +510,8 @@ router.get('/pull', wrap((req, res) => {
     // column and SQLite's local `DEFAULT (datetime('now'))` stamps
     // every synced row with the pull-time clock, so every note ends
     // up looking like it was created on first-connect day.
-    const cols = ['id', ...spec.cols, 'created_at', 'updated_at', ...(withKeys ? ['client_key'] : [])];
+    const known = name === 'labels' && !withLabelHide ? spec.cols.filter(c => !spec.optional.includes(c)) : spec.cols;
+    const cols = ['id', ...known, 'created_at', 'updated_at', ...(withKeys ? ['client_key'] : [])];
     if (spec.softDelete) cols.push('deleted_at');
     // Sort self-referencing tables so parents come before children in
     // the pull payload. The client's dbApplyPull scans server_id →

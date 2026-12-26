@@ -39,8 +39,8 @@ async function _send(locked) {
   try {
     if (!(await _mayShow())) return;
     const t = get(_);
-    const notes = locked ? [] : await NoteApi.getNotes();
-    await NoteWidget.update(widgetSnapshot(Array.isArray(notes) ? notes : [], { locked, t }));
+    const [notes, labels] = locked ? [[], []] : await Promise.all([NoteApi.getNotes(), NoteApi.getLabels()]);
+    await NoteWidget.update(widgetSnapshot(Array.isArray(notes) ? notes : [], { locked, t, labels }));
   } catch { /* signed out or offline: keep what the widget has */ }
 }
 

@@ -1,5 +1,5 @@
 <script>
-  import { renameNested, orderLabels } from '../../lib/label-tree.js';
+  import { renameNested, orderLabels, hiddenWith } from '../../lib/label-tree.js';
   import { _ } from 'svelte-i18n';
   import { flip } from 'svelte/animate';
   import { cubicOut } from 'svelte/easing';
@@ -105,6 +105,14 @@
     } catch (e) { showError(e.message); }
   }
 
+  async function toggleHidden(l) {
+    try {
+      await NoteApi.updateLabel(l.id, { hide_from_notes: !l.hide_from_notes });
+      await refreshLabels();
+      signalNotesChanged();   // the Android widget follows too
+    } catch (e) { showError(e.message); }
+  }
+
   async function remove(l) {
     const ok = await confirmDialog({
       title: $_('labels.delete_title'),
@@ -134,6 +142,8 @@
     <div class="lm-list" class:custom use:dragHandleZone={{ items: rows, flipDurationMs: flipMs, dropTargetStyle: {}, type: 'labels', dragDisabled: !custom, transformDraggedElement: lift, delayTouchStart: 60 }}
       on:consider={onConsider} on:finalize={onFinalize}>
     {#each rows as l (l.id)}
+      {@const parent = hiddenWith($labels, l)}
+      {@const eyeText = parent ? $_('labels.hidden_with', { values: { name: parent.name } }) : $_('labels.hide_from_notes')}
       <div class="lm-row" class:lm-shadow={l[SHADOW_ITEM_MARKER_PROPERTY_NAME]} class:lm-settled={settledId === l.id}
         animate:flip={{ duration: flipMs, easing: cubicOut }}>
         {#if custom}
@@ -147,6 +157,10 @@
         <input class="lm-input" bind:value={drafts[l.id]} maxlength="60"
           on:blur={() => rename(l)} on:keydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
         <span class="lm-count">{l.note_count}</span>
+        <button class="lm-icon" class:lm-off={l.hide_from_notes || parent} on:click={() => toggleHidden(l)} disabled={!!parent}
+          aria-pressed={!!(l.hide_from_notes || parent)} title={eyeText} aria-label={`${eyeText}: ${l.name}`}>
+          <span class="material-symbols-rounded">{l.hide_from_notes || parent ? 'visibility_off' : 'visibility'}</span>
+        </button>
         <button class="lm-icon" on:click={() => remove(l)} aria-label={$_('labels.delete')}>
           <span class="material-symbols-rounded">delete</span>
         </button>
@@ -157,6 +171,7 @@
       <p class="lm-empty">{$_('labels.empty')}</p>
     {:else}
       <p class="lm-order">{$_(custom ? 'labels.order_custom_hint' : $labelOrder === 'used' ? 'labels.order_used_hint' : 'labels.order_alpha_hint')}</p>
+      <p class="lm-order lm-hide-hint"><span class="material-symbols-rounded">visibility_off</span>{$_('labels.hide_hint')}</p>
     {/if}
   </div>
 </Sheet>
@@ -185,6 +200,7 @@
   .lm-icon { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 10px; color: var(--text-2); }
   .lm-icon:hover:not(:disabled) { background: color-mix(in srgb, var(--text-1) 8%, transparent); color: var(--text-1); }
   .lm-icon:disabled { opacity: 0.35; }
+  .lm-icon.lm-off { color: var(--accent); }
   .lm-empty { color: var(--text-3); font-size: 14px; padding: 12px 8px; }
   .lm-list { display: flex; flex-direction: column; gap: 2px; }
   .lm-list .lm-row {
@@ -235,4 +251,6 @@
     .lm-handle { transition: none; }
   }
   .lm-order { color: var(--text-3); font-size: 12px; padding: 10px 8px 0; line-height: 1.4; }
+  .lm-hide-hint { display: flex; gap: 6px; }
+  .lm-hide-hint .material-symbols-rounded { font-size: 16px; }
 </style>

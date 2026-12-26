@@ -127,6 +127,7 @@ const SCHEMA = `
     color       TEXT,
     icon        TEXT,
     position    INTEGER NOT NULL DEFAULT 0,
+    hide_from_notes INTEGER NOT NULL DEFAULT 0,
     created_at  TEXT DEFAULT (datetime('now')),
     updated_at  TEXT DEFAULT (datetime('now')),
     deleted_at  TEXT DEFAULT NULL,
@@ -302,6 +303,13 @@ async function _migrateShareColumns() {
     const labelInfo = await db.query(`PRAGMA table_info(labels)`);
     const labelCols = new Set((labelInfo?.values || []).map(c => c.name));
     if (labelCols.size && !labelCols.has('icon')) await db.run(`ALTER TABLE labels ADD COLUMN icon TEXT`);
+    // Hide from Notes (TraceApps/notetrace#52): as Read Only above, not known
+    // here until everything has been pulled once (label_hide_unknown).
+    if (labelCols.size && !labelCols.has('hide_from_notes')) {
+      await db.run(`ALTER TABLE labels ADD COLUMN hide_from_notes INTEGER NOT NULL DEFAULT 0`);
+      await db.run(`DELETE FROM sync_meta WHERE key = 'last_pull_at'`, []);
+      await dbSetMeta('label_hide_unknown', '1');
+    }
     // The copy of each row the server has (dbBaseOf): what a push says it
     // changed is told from it. Rows from before have none, and go up whole.
     for (const t of Object.keys(SYNC_FIELDS)) {
@@ -615,6 +623,19 @@ export async function dbSetReadOnlyFromPull(payload) {
   for (const row of payload?.tables?.notes || []) {
     if (row && 'read_only' in row && row.id != null) {
       await db.run(`UPDATE notes SET read_only = ? WHERE server_id = ?`, [row.read_only ? 1 : 0, row.id]);
+    }
+  }
+}
+
+/** The same for every pulled label's Hide from Notes, but one changed here
+ *  and not sent yet stays: it goes up with the next push. */
+export async function dbSetLabelHideFromPull(payload) {
+  if (!isNative) return;
+  const db = await getDb();
+  for (const row of payload?.tables?.labels || []) {
+    if (row && 'hide_from_notes' in row && row.id != null) {
+      await db.run(`UPDATE labels SET hide_from_notes = ? WHERE server_id = ?
+        AND NOT EXISTS (SELECT 1 FROM edit_times WHERE tbl = 'labels' AND row_id = labels.id AND field = 'hide_from_notes')`, [row.hide_from_notes ? 1 : 0, row.id]);
     }
   }
 }

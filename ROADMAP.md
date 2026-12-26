@@ -96,6 +96,7 @@ Items marked ~~strikethrough~~ have been implemented.
 - ~~Two-pane List workspace with a resizable list column~~
 - ~~Foldables: Auto navigation, per-screen layouts, fold-aware book and tabletop layouts~~
 - ~~Label icons~~
+- ~~Hide a label's notes from the Notes page~~ ([#52](https://github.com/TraceApps/notetrace/issues/52))
 - ~~Big libraries: notes drawn a screenful at a time~~
 - ~~Offline in the installed web app, with voice uploads that retry~~
 - ~~Undo for deleted items, attachments, and text/checklist switches~~

@@ -16,7 +16,7 @@
 import { writable } from 'svelte/store';
 import { isNative, getServerUrl, getAuthToken, apiUrl } from './platform.js';
 import {
-  dbGetPendingChanges, dbGetPendingSettingsForPush, dbSetReadOnlyFromPull,
+  dbGetPendingChanges, dbGetPendingSettingsForPush, dbSetReadOnlyFromPull, dbSetLabelHideFromPull,
   dbSetServerId, dbApplyPull,
   dbGetMeta, dbSetMeta, dbMarkSettingsSynced, dbMarkTableSynced,
   dbCountUnsynced, dbInstallId, createKeyOf,
@@ -426,6 +426,8 @@ async function pushChanges({ token = getAuthToken(), signal = null, gen = accoun
   // Until the first full pull since this app gained Read Only, its notes'
   // read_only isn't known here: it stays out of the push (db-native.js).
   const readOnlyUnknown = (await dbGetMeta('read_only_unknown')) === '1';
+  // The same for a label's Hide from Notes, unless it was changed here since.
+  const labelHideUnknown = (await dbGetMeta('label_hide_unknown')) === '1';
   // Notes an Upload queued (migrate.js), up to this id here: they go up
   // marked history_upload, so the server sends no note.created for them
   // (server/lib/webhooks.js isHistoryUpload). Done once every one of them
@@ -480,6 +482,7 @@ async function pushChanges({ token = getAuthToken(), signal = null, gen = accoun
         }
       }
       if (table === 'notes' && readOnlyUnknown) delete row.read_only;
+      if (table === 'labels' && labelHideUnknown && row.server_id && !editTimes.get(r.id)?.hide_from_notes) delete row.hide_from_notes;
       // Local FK ids become server ids. A parent with no server id yet is
       // pending in this same push, so its local id goes through and is
       // listed in _local_fks for the server to map.
@@ -627,7 +630,8 @@ async function pullChanges({ token = getAuthToken(), signal = null, gen = accoun
   // keys=1: rows this phone made come back with the key they were sent
   // with, so one whose push answer was lost is matched to its row here.
   // ro=1: this app knows Read Only, so notes come with read_only (older apps don't ask).
-  const res = await fetch(apiUrl(`/api/sync/pull?since=${encodeURIComponent(since)}&keys=1&ro=1`), {
+  // lh=1: and labels with hide_from_notes.
+  const res = await fetch(apiUrl(`/api/sync/pull?since=${encodeURIComponent(since)}&keys=1&ro=1&lh=1`), {
     method: 'GET',
     headers: _headers(token),
     signal: _deadline(signal),
@@ -669,6 +673,10 @@ async function pullChanges({ token = getAuthToken(), signal = null, gen = accoun
   if (since.startsWith('1970') && (await dbGetMeta('read_only_unknown')) === '1') {
     await dbSetReadOnlyFromPull(body);
     await dbSetMeta('read_only_unknown', null);
+  }
+  if (since.startsWith('1970') && (await dbGetMeta('label_hide_unknown')) === '1') {
+    await dbSetLabelHideFromPull(body);
+    await dbSetMeta('label_hide_unknown', null);
   }
   await dbSetMeta(LAST_PULL_KEY, body.now || new Date().toISOString());
   // Rows from before server_base, a few at a time (dbFillServerBases).

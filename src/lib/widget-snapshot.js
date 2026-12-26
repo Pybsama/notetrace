@@ -5,6 +5,7 @@
  */
 import { markdownToPreview } from './note-preview.js';
 import { NOTE_COLORS } from './note-colors.js';
+import { hiddenLabelIds, isLabelHidden } from './label-tree.js';
 import { isAudio, isImage, isFile } from './file-kinds.js';
 
 export const WIDGET_NOTES = 25;
@@ -31,12 +32,14 @@ export function widgetText(note, t = (k) => k) {
   return '';
 }
 
-/** The snapshot for a list of notes: pinned first, then the newest edits. */
-export function widgetSnapshot(notes, { locked = false, t } = {}) {
+/** The snapshot for a list of notes: pinned first, then the newest edits,
+ *  without the ones a label hides from Notes. */
+export function widgetSnapshot(notes, { locked = false, t, labels = [] } = {}) {
   if (locked) return { locked: true, notes: [] };
+  const hidden = hiddenLabelIds(labels);
   const stamp = (n) => String(n.updated_at || '');
   const rows = [...(notes || [])]
-    .filter(n => !n.archived && !n.trashed_at)
+    .filter(n => !n.archived && !n.trashed_at && !isLabelHidden(n, hidden))
     .sort((a, b) => (Number(!!b.pinned) - Number(!!a.pinned)) || stamp(b).localeCompare(stamp(a)))
     .slice(0, WIDGET_NOTES)
     .map(n => ({ id: n.id, title: String(n.title || '').slice(0, 200), text: widgetText(n, t), color: _dot(n.color), pinned: !!n.pinned }));

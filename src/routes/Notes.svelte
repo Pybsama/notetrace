@@ -38,7 +38,7 @@
   import ShortcutsHelp from '../components/notes/ShortcutsHelp.svelte';
   import { push as pushRoute } from 'svelte-spa-router';
   import { noteKey, applyOrder, mergeOrder } from '../lib/note-order.js';
-  import { labelAndDescendantIds } from '../lib/label-tree.js';
+  import { labelAndDescendantIds, hiddenLabelIds, isLabelHidden } from '../lib/label-tree.js';
   import { isNative } from '../lib/platform.js';
   import NoteCard from '../components/notes/NoteCard.svelte';
   import { pendingShare, shareToNote, takeSharedFiles, clearOldShares } from '../lib/share-intent.js';
@@ -97,6 +97,7 @@
   let notes = [];
   let loading = true;
   let query = '';
+  let loadedQuery = '';      // the search `notes` is the answer to
   let searchTimer;
   let loadSeq = 0;
 
@@ -112,12 +113,19 @@
   $: orderable = (view === 'notes' || view === 'shared') && !timeline;
   const keyOf = (n) => noteKey(n, { native: isNative });
   $: ordered = orderable && $noteSort === 'custom' ? applyOrder(notes, $noteOrder, keyOf) : notes;
-  $: filtered = filtering ? ordered.filter(n => matchesFilters(n, filters)) : ordered;
+  // Labels set to Hide from Notes keep their notes off the main list, pinned
+  // ones too, unless you're searching or filtering. A line says how many.
+  let showHidden = false;
+  $: view, labelId, (showHidden = false);
+  $: hidingLabels = view === 'notes' && labelId == null && !loadedQuery && !filtering ? hiddenLabelIds($labels) : new Set();
+  $: hiddenCount = hidingLabels.size ? notes.filter(n => isLabelHidden(n, hidingLabels)).length : 0;
+  $: filtered = filtering ? ordered.filter(n => matchesFilters(n, filters))
+    : hiddenCount && !showHidden ? ordered.filter(n => !isLabelHidden(n, hidingLabels)) : ordered;
   function onReorder(e) {
     const keys = e.detail.ids.map(id => keyOf(notes.find(n => n.id === id))).filter(Boolean);
     if ($noteSort !== 'custom') {
       // First drag: keep everything else where it is on screen.
-      noteOrder.set(mergeOrder(filtered.map(keyOf), keys));
+      noteOrder.set(mergeOrder(ordered.map(keyOf), keys));
       noteSort.set('custom');
       showInfo($_('notes.custom_order_on'));
     } else {
@@ -212,13 +220,14 @@
 
   async function load() {
     const seq = ++loadSeq;
+    const q = query.trim();
     try {
       // A parent label ("Home") also shows notes from its nested labels ("Home/Garage").
       const ids = nestedIds;
       const nested = ids && ids.length > 1;
-      let rows = await NoteApi.getNotes({ view, label: nested ? null : labelId, q: query.trim() });
+      let rows = await NoteApi.getNotes({ view, label: nested ? null : labelId, q });
       if (nested && Array.isArray(rows)) rows = rows.filter(n => (n.labels || []).some(id => ids.includes(id)));
-      if (seq === loadSeq) notes = Array.isArray(rows) ? rows : [];
+      if (seq === loadSeq) { notes = Array.isArray(rows) ? rows : []; loadedQuery = q; }
     } catch (e) {
       if (seq === loadSeq) showError(e.message || $_('notes.load_failed'));
     } finally {
@@ -695,7 +704,7 @@
     : [...pinned, ...others, ...(view === 'reminders' ? pastReminders : [])];
   $: view, labelId, clearSelection();
   // Drop selected notes that left the list (archived, trashed, synced away).
-  $: pruneSelection(notes);
+  $: pruneSelection(filtering ? notes : filtered);
   function pruneSelection(list) {
     if (!selectedIds.size) return;
     const ids = new Set(list.map(n => n.id));
@@ -1024,6 +1033,14 @@
       </div>
     {/if}
 
+    {#if hiddenCount && !loading && !splitPane}
+      <button class="hidden-row" on:click={() => showHidden = !showHidden} aria-pressed={showHidden}>
+        <span class="material-symbols-rounded">{showHidden ? 'visibility' : 'visibility_off'}</span>
+        <span>{$_(showHidden ? 'notes.hidden_shown' : 'notes.hidden_count', { values: { count: hiddenCount } })}</span>
+        <strong>{$_(showHidden ? 'notes.hidden_hide' : 'notes.hidden_show')}</strong>
+      </button>
+    {/if}
+
     {#if loading}
       <div class="skeleton-grid" aria-hidden="true">
         {#each Array(6) as _s, i}<div class="skeleton" style="height:{120 + (i % 3) * 50}px"></div>{/each}
@@ -1047,6 +1064,13 @@
             {/if}
           </div>
           <div class="list-scroll" on:keydown={listKeys}>
+            {#if hiddenCount}
+              <button class="hidden-row" on:click={() => showHidden = !showHidden} aria-pressed={showHidden}>
+                <span class="material-symbols-rounded">{showHidden ? 'visibility' : 'visibility_off'}</span>
+                <span>{$_(showHidden ? 'notes.hidden_shown' : 'notes.hidden_count', { values: { count: hiddenCount } })}</span>
+                <strong>{$_(showHidden ? 'notes.hidden_hide' : 'notes.hidden_show')}</strong>
+              </button>
+            {/if}
             {#if !filtered.length}
               <div class="list-empty">
                 <span class="material-symbols-rounded">{emptyIcon}</span>
@@ -1594,6 +1618,13 @@
   .capture-icon { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--text-2); }
   .capture-icon:hover { background: color-mix(in srgb, var(--text-1) 8%, transparent); color: var(--text-1); }
 
+  .hidden-row {
+    display: flex; align-items: center; gap: 8px; min-height: 40px; max-width: 100%;
+    margin: 0 auto; padding: 0 12px; border-radius: 12px; font-size: 13px; color: var(--text-3); text-align: left;
+  }
+  .hidden-row .material-symbols-rounded { font-size: 18px; }
+  .hidden-row strong { font-weight: 600; color: var(--accent); }
+  .hidden-row:hover { background: color-mix(in srgb, var(--text-1) 6%, transparent); }
   .trash-note { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 14px; text-align: center; font-size: 13px; color: var(--text-3); }
 
   .notes-section { display: flex; flex-direction: column; gap: 12px; }

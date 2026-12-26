@@ -11,7 +11,7 @@ export const SYNC_FIELDS = {
     'title', 'body_md', 'kind', 'color', 'pinned', 'archived', 'in_tasks',
     'trashed_at', 'reminder_at', 'reminder_rrule', 'reminder_tz', 'read_only',
   ],
-  labels: ['name', 'color', 'icon', 'position'],
+  labels: ['name', 'color', 'icon', 'position', 'hide_from_notes'],
   checklist_items: ['text', 'checked', 'checked_at', 'position', 'due_date', 'due_repeat'],
   note_attachments: [
     'url', 'mime', 'name', 'size_bytes', 'preview_url', 'drawing', 'width', 'height',
