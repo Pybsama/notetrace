@@ -64,3 +64,13 @@ test("the server's own refusals keep their words", async (t) => {
   globalThis.fetch = async () => json({ error: 'Too many requests. Try again in 12s.' }, 429);
   await assert.rejects(ask('openai', 'gpt-4o-mini'), /Try again in 12s/);
 });
+
+test('an app that names the model before a rename still gets lookups: the relay adds what the new one needs', { skip }, async () => {
+  const { relayRequest } = await import('../server/routes/ai.js');
+  const tools = [{ type: 'function', function: { name: 'x', parameters: { type: 'object', properties: {} } } }];
+  const relay = (cfg, body = {}) => relayRequest({ apiKey: 'k', ...cfg }, { messages: [], tools, ...body }).body;
+  assert.equal(relay({ provider: 'openai', model: 'gpt-6-luna' }).reasoning_effort, 'none');
+  assert.equal(relay({ provider: 'openai', model: 'gpt-6-luna' }, { tools: [] }).reasoning_effort, undefined, 'only with tools');
+  assert.equal(relay({ provider: 'openai', model: 'some-other' }).reasoning_effort, undefined);
+  assert.equal(relay({ provider: 'oai-compat', model: 'gpt-6-luna', baseUrl: 'http://ollama.example:11434' }).reasoning_effort, undefined, 'own servers are left alone');
+});

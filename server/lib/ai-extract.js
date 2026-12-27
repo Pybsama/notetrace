@@ -11,7 +11,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { TIMED_TRANSCRIBE_PROMPT, parseTimedText, fromVerboseJson, mergePieces, whisperStyle, transcribeLimitBytes, chunkSeconds } from './transcript.js';
+import { TIMED_TRANSCRIBE_PROMPT, parseTimedText, fromVerboseJson, mergePieces, whisperStyle, transcribeModelFor, transcribeLimitBytes, chunkSeconds } from './transcript.js';
 import { splitAudio, probeDurationMs } from './audio-tools.js';
 import { contentText, REPLY_MAX_TOKENS, sendWithLengthFallback, stoppedShort, stoppedShortError } from './trace-reply.js';
 
@@ -53,20 +53,22 @@ export async function transcribeAudio(cfg, { buffer, mime, filename = 'voice-not
     return raw ? parseTimedText(raw) : { text: '', segments: null };
   }
   const base = provider === 'openai' ? 'https://api.openai.com' : String(cfg.baseUrl || '').replace(/\/+$/, '');
-  const model = cfg.transcribeModel || (provider === 'openai' ? 'gpt-4o-mini-transcribe' : 'whisper-1');
+  const model = transcribeModelFor(provider, cfg.transcribeModel);
   const headers = cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {};
-  const send = async (timed) => {
+  const send = async (timed, chunked = true) => {
     const form = new FormData();
     form.append('file', new Blob([buffer], { type: mime }), filename);
     form.append('model', model);
     if (timed) { form.append('response_format', 'verbose_json'); form.append('timestamp_granularities[]', 'segment'); }
-    else if (provider === 'openai') form.append('chunking_strategy', 'auto');
+    else if (provider === 'openai' && chunked) form.append('chunking_strategy', 'auto');
     return fetch(`${base}/v1/audio/transcriptions`, { method: 'POST', headers, body: form });
   };
   const timed = whisperStyle(model);
   let res = await send(timed);
   // Some Whisper servers don't take verbose_json; plain text still works.
   if (timed && res.status === 400) res = await send(false);
+  // Cutting long audio at pauses is optional: a model that refuses it is asked without.
+  if (!timed && provider === 'openai' && res.status === 400) res = await send(false, false);
   const data = await _json(res, 'Transcription');
   const r = data.segments ? fromVerboseJson(data) : { text: String(data.text || ''), segments: null };
   const text = cleanExtracted(r.text);

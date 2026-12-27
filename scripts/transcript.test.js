@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTimedText, fromVerboseJson, mergePieces, segmentAt, chunkSeconds, transcribeLimitBytes, whisperStyle } from '../server/lib/transcript.js';
+import { parseTimedText, fromVerboseJson, mergePieces, segmentAt, chunkSeconds, transcribeLimitBytes, whisperStyle, transcribeModelFor } from '../server/lib/transcript.js';
 import { parseWaveform, parseSegments, barsFromLevels, meterLevel, worthSummarizing, longEnoughToSummarize, SUMMARY_MIN_CHARS, SUMMARY_MIN_MS, WAVEFORM_BARS } from '../server/lib/voice-meta.js';
 
 test('Gemini-style timed lines', () => {
@@ -40,6 +40,21 @@ test('finding the playing segment and sizing pieces', () => {
   assert.ok(secs < 3600 && (14.4e6 / 3600) * secs < transcribeLimitBytes('gemini'));
   assert.equal(whisperStyle('whisper-1'), true);
   assert.equal(whisperStyle('gpt-4o-mini-transcribe'), false);
+  assert.equal(whisperStyle('gpt-transcribe'), false);
+});
+
+test("OpenAI's retired speech models go out as gpt-transcribe; other servers keep theirs", () => {
+  const before = Date.UTC(2027, 1, 25), after = Date.UTC(2027, 1, 26);
+  for (const m of ['', undefined, 'gpt-4o-mini-transcribe', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe-2025-12-15', 'gpt-4o-transcribe-diarize']) {
+    assert.equal(transcribeModelFor('openai', m, before), 'gpt-transcribe', String(m));
+  }
+  assert.equal(transcribeModelFor('openai', 'whisper-1', before), 'whisper-1', 'gives timestamps until it is shut down');
+  assert.equal(transcribeModelFor('openai', 'whisper-1', after), 'gpt-transcribe');
+  assert.equal(transcribeModelFor('openai', 'some-new-model', after), 'some-new-model');
+  for (const p of ['custom', 'oai-compat']) {
+    assert.equal(transcribeModelFor(p, '', after), 'whisper-1');
+    for (const m of ['whisper-1', 'gpt-4o-mini-transcribe']) assert.equal(transcribeModelFor(p, m, after), m);
+  }
 });
 
 test('voice note waveform and segments are cleaned', () => {

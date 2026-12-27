@@ -15,6 +15,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- **Voice notes use OpenAI's current speech model.** OpenAI shuts the old ones down on February 26, 2027. New transcripts use `gpt-transcribe`, and a saved `gpt-4o` one is sent as it. `whisper-1`, which adds timestamps, stays if you chose it until that day, then changes by itself. Your own Whisper server isn't affected.
 - **Switching text to a checklist also removes `•` bullets**, not just `-`, `*`, `+` and numbers.
 - **The web app and server run on current versions of their main components**, including Svelte 5.63, Vite 8, the note editor, the PDF viewer, Express, SQLite, the page router, email and single sign-on. The browsers and Android versions NoteTrace opens in stay the same.
 - **The Android and watch apps are built on current tools**: Capacitor 9, newer Android and Wear OS libraries, and a smaller database library that takes about 10 MB off the phone app. They still run on Android 8 and Wear OS 3 and up, and an update keeps your notes and settings.
@@ -24,6 +25,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **Trace answers from an older phone app when the server is set to GPT-4o.** On a server with `AI_MODEL=gpt-4o` or `gpt-4o-mini`, which now go out as GPT-6 Luna, questions that looked something up failed in an app older than 1.2.0.
 - **Export JSON saves your notes.** On a server, the file held only your settings, and Import JSON brought only settings back. It now holds your notes with their checklists, labels and earlier versions, your Trace chat and settings, and Import JSON adds them to any account or to the Android app without a server. Pictures and files aren't in it; Full Backup has those. From the Android app without a server they are in it, and another phone gets them back. **If you kept a JSON export as a backup, make a new one after updating.**
 - **An email address waiting to be confirmed is in the Full Backup.** After a restore, an address someone had just changed and not confirmed yet counted as confirmed. It now waits for confirmation as it did before.
 - **Restoring an earlier version of a checklist keeps its due dates in the Android app without a server.** They were lost, with their repeats.

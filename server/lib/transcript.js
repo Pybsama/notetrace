@@ -22,7 +22,23 @@ export function chunkSeconds(sizeBytes, durationSecs, limitBytes) {
 }
 
 /** Whether a model returns timestamps through verbose_json (Whisper and its look-alikes). */
-export const whisperStyle = (model) => !/^gpt-4o/i.test(String(model || ''));
+export const whisperStyle = (model) => !/^gpt-/i.test(String(model || ''));
+
+// OpenAI shuts whisper-1 and the gpt-4o transcription models down on this day
+// (its deprecations page, 2026-12-27) and names gpt-transcribe instead.
+const OPENAI_WHISPER_ENDS = Date.UTC(2027, 1, 26);
+
+/**
+ * The speech-to-text model to ask for: the one chosen, else the provider's
+ * default. On OpenAI a saved gpt-4o one goes out as gpt-transcribe, and
+ * whisper-1 does once it is shut down (until then it's the only one there
+ * that gives timestamps). Other servers name their own models: never changed.
+ */
+export function transcribeModelFor(provider, model, now = Date.now()) {
+  if (provider !== 'openai') return model || 'whisper-1';
+  if (!model || /^gpt-4o(-mini)?-transcribe/i.test(model)) return 'gpt-transcribe';
+  return /^whisper-1$/i.test(model) && now >= OPENAI_WHISPER_ENDS ? 'gpt-transcribe' : model;
+}
 
 const _clock = (s) => {
   const parts = String(s).split(':').map(Number);

@@ -443,7 +443,7 @@
           <span class="setting-desc">{$_('trace_extract.transcribe_model_desc')}</span>
         </div>
         <input aria-label={$_('trace_extract.transcribe_model')} class="input model-input" type="text" spellcheck="false" autocapitalize="none"
-          placeholder={$aiProvider === 'openai' ? 'gpt-4o-mini-transcribe' : 'whisper-1'}
+          placeholder={$aiProvider === 'openai' ? 'gpt-transcribe' : 'whisper-1'}
           value={$aiTranscribeModel} on:change={e => aiTranscribeModel.set(e.target.value.trim())} />
       </div>
     {/if}

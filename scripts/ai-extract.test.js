@@ -51,6 +51,26 @@ test('timestamps from verbose_json, and a server that refuses it falls back to t
   refuse.close();
 });
 
+test('OpenAI: gpt-transcribe by default and for a saved gpt-4o one, asked again without chunking if it refuses that', async () => {
+  const p = await fakeProvider((url, body) => /chunking_strategy/.test(body.toString()) ? { status: 400, json: { error: 'no' } } : { json: { text: 'Buy stamps.', languages: ['en'] } });
+  const real = globalThis.fetch;
+  globalThis.fetch = (url, o) => real(String(url).replace('https://api.openai.com', p.base), o);
+  try {
+    for (const transcribeModel of ['', 'gpt-4o-mini-transcribe']) {
+      p.seen.length = 0;
+      assert.deepEqual(await transcribeAudio({ provider: 'openai', apiKey: 'k', transcribeModel }, { buffer: Buffer.from('x'), mime: 'audio/webm' }), { text: 'Buy stamps.', segments: null });
+      assert.equal(p.seen.length, 2);
+      for (const s of p.seen) {
+        assert.match(s.body.toString(), /name="model"\r\n\r\ngpt-transcribe\r\n/);
+        assert.doesNotMatch(s.body.toString(), /verbose_json|timestamp_granularities/, 'it takes neither');
+      }
+    }
+  } finally {
+    globalThis.fetch = real;
+    p.close();
+  }
+});
+
 test('image text sends a vision message and treats NONE as no text', async () => {
   let reply = 'Total: $12';
   const p = await fakeProvider(() => ({ json: { choices: [{ message: { content: reply } }] } }));

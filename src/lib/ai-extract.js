@@ -16,7 +16,7 @@ import { apiUrl, isNative, getServerUrl, getAuthToken, resolveAssetUrl } from '.
 import { AI_DEFAULT_MODELS, modelFor, fetchProvider } from './aiChat.js';
 import { openAIBase } from './openai-chat-params.js';
 import { contentText } from './trace-reply.js';
-import { TIMED_TRANSCRIBE_PROMPT, parseTimedText, fromVerboseJson, mergePieces, whisperStyle, transcribeLimitBytes, chunkSeconds } from '../../server/lib/transcript.js';
+import { TIMED_TRANSCRIBE_PROMPT, parseTimedText, fromVerboseJson, mergePieces, whisperStyle, transcribeModelFor, transcribeLimitBytes, chunkSeconds } from '../../server/lib/transcript.js';
 
 export const TRANSCRIBE_PROMPT = 'Transcribe this audio exactly, in its own language. Reply with only the transcript. If there is no speech, reply NONE.';
 export const IMAGE_TEXT_PROMPT = 'Read all the text in this image, in reading order, keeping line breaks. Reply with only the text. If there is no readable text, reply NONE.';
@@ -88,19 +88,21 @@ async function _transcribePiece(blob, mime) {
   }
   const base = cfg.provider === 'openai' ? 'https://api.openai.com' : cfg.baseUrl;
   if (!base) throw new Error('Set a Base URL for the OpenAI-compatible provider in Settings, Trace.');
-  const model = get(aiTranscribeModel) || (cfg.provider === 'openai' ? 'gpt-4o-mini-transcribe' : 'whisper-1');
-  const send = (timed) => {
+  const model = transcribeModelFor(cfg.provider, get(aiTranscribeModel));
+  const send = (timed, chunked = true) => {
     const form = new FormData();
     form.append('file', new File([blob], `voice-note.${_audioExt(mime)}`, { type: mime }));
     form.append('model', model);
-    // Whisper-style models give times per sentence; the gpt-4o ones only text.
+    // Whisper-style models give times per sentence; OpenAI's gpt ones only text.
     if (timed) { form.append('response_format', 'verbose_json'); form.append('timestamp_granularities[]', 'segment'); }
-    else if (cfg.provider === 'openai') form.append('chunking_strategy', 'auto');
+    else if (cfg.provider === 'openai' && chunked) form.append('chunking_strategy', 'auto');
     return fetchProvider(`${base}/v1/audio/transcriptions`, { method: 'POST', headers: cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}, body: form });
   };
   const timed = whisperStyle(model);
   let res = await send(timed);
   if (timed && res.status === 400) res = await send(false);
+  // Cutting long audio at pauses is optional: a model that refuses it is asked without.
+  if (!timed && cfg.provider === 'openai' && res.status === 400) res = await send(false, false);
   const data = await _json(res, 'Transcription');
   const r = data.segments ? fromVerboseJson(data) : { text: String(data.text || ''), segments: null };
   const text = cleanExtracted(r.text);
