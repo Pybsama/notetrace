@@ -23,6 +23,9 @@ const SHOPPING = /^\/api\/integrations\/cooktrace\/shopping(\/\d+)?$/;
 
 const notFound = (e) => /not found/i.test(String(e?.message || ''));
 
+/** The id a note is chosen for the watch by: with a server the watch asks that, and it knows only its own ids. */
+export const watchNoteId = (note, onServer) => (onServer ? note.server_id : note.id) ?? null;
+
 /** Only the fields the watch sends (NoteApi.kt), and when it made the change. */
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => k in o).map(k => [k, o[k]]));
 const MADE = ['edited_at', 'client_now'];

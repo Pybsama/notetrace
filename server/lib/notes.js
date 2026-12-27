@@ -616,6 +616,28 @@ export function emptyTrash(u) {
   return ids.length;
 }
 
+/**
+ * Clear All Data: every note, label and Trace chat message of theirs, as if
+ * each was deleted for good, so every device drops them. Notes others shared
+ * with them stay (they're the owner's). Without accounts, everything here.
+ */
+export const clearAllData = db.transaction((u) => {
+  const mine = u == null ? '1 = 1' : 'user_id = ?';
+  const args = userArgs(u);
+  for (const r of db.prepare(`SELECT id, user_id FROM notes WHERE ${mine} AND deleted_at IS NULL`).all(...args)) deleteNoteForever(r.user_id, r.id);
+  for (const r of db.prepare(`SELECT id, user_id FROM labels WHERE ${mine} AND deleted_at IS NULL`).all(...args)) deleteLabel(r.user_id, r.id);
+  // What older versions of this left behind on the notes it deleted.
+  const ts = now();
+  const gone = `note_id IN (SELECT id FROM notes WHERE ${mine} AND deleted_at IS NOT NULL)`;
+  for (const t of ['checklist_items', 'note_labels', 'note_attachments']) {
+    db.prepare(`UPDATE ${t} SET deleted_at = ?, updated_at = ? WHERE deleted_at IS NULL AND ${gone}`).run(ts, ts, ...args);
+  }
+  db.prepare(`UPDATE note_members SET deleted_at = ?, updated_at = ? WHERE deleted_at IS NULL AND ${gone}`).run(stampNow(), stampNow(), ...args);
+  db.prepare(`DELETE FROM note_versions WHERE ${gone}`).run(...args);
+  db.prepare(`UPDATE notes SET share_token = NULL WHERE share_token IS NOT NULL AND deleted_at IS NOT NULL AND ${mine}`).run(...args);
+  db.prepare(`DELETE FROM ai_chat_history WHERE ${mine}`).run(...args);
+});
+
 /** Scheduler hook: permanently delete notes trashed longer than the retention window. */
 export function purgeExpiredTrash() {
   const cutoff = new Date(Date.now() - TRASH_RETENTION_DAYS * 86400000).toISOString().replace('T', ' ').slice(0, 19);

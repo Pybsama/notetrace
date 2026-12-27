@@ -15,7 +15,6 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
-import { fileURLToPath } from 'url';
 import AdmZip from 'adm-zip';
 import multer from 'multer';
 import db from '../db.js';
@@ -26,14 +25,17 @@ import { effectiveTimeZone, nextBackupAt, backupFileStamp, newestFirst } from '.
 // Makes the two-step sign-in tables a backup reads and restores (nutritrace#222).
 import { logAfterRestore as logTwoStepAfterRestore } from '../lib/two-step.js';
 import { keepSessionVersions } from '../lib/session-version.js';
+// Makes user_email_changes, as above.
+import '../lib/link-grant.js';
 import { sealStoredSecrets } from '../lib/secret-settings.js';
 
 const router = express.Router();
 router.use(requireAuth);
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const UPLOADS_DIR = process.env.UPLOADS_PATH || path.resolve(__dirname, '..', '..', 'uploads');
-const BACKUPS_DIR = process.env.BACKUPS_PATH || path.join(UPLOADS_DIR, 'backups');
+// The same folder as everything else that reads or writes a picture
+// (index.js), or the backup would have none.
+const UPLOADS_DIR = path.resolve(process.env.UPLOADS_PATH || './uploads');
+const BACKUPS_DIR = path.resolve(process.env.BACKUPS_PATH || path.join(UPLOADS_DIR, 'backups'));
 
 fs.mkdirSync(BACKUPS_DIR, { recursive: true });
 
@@ -213,6 +215,9 @@ const upload = multer({
   limits: { fileSize: _backupMaxMb * 1024 * 1024 },
 });
 
+// A backup the person gave us that can't be restored: nothing was changed.
+class BackupError extends Error { constructor(message) { super(message); this.status = 400; } }
+
 // ── Tables we dump / restore ──────────────────────────────────────────
 // Server-only ephemera (oauth_state, password_reset_tokens,
 // notification_log) is intentionally skipped: their lifetime is
@@ -250,20 +255,28 @@ function dumpDatabase() {
     // are hashes.
     user_two_step:   db.prepare('SELECT * FROM user_two_step').all(),
     user_two_step_recovery: db.prepare('SELECT * FROM user_two_step_recovery').all(),
+    // Which email addresses aren't confirmed yet: without it a restore
+    // would count them as confirmed.
     user_email_changes: db.prepare('SELECT * FROM user_email_changes').all(),
   };
 }
 
 function _selectIfExists(table) {
-  try {
-    const row = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table);
-    if (!row) return [];
-    return db.prepare(`SELECT * FROM ${table}`).all();
-  } catch { return []; }
+  // An error reading a table fails the backup: one without it isn't whole.
+  const row = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table);
+  return row ? db.prepare(`SELECT * FROM ${table}`).all() : [];
 }
 
+/** Replace everything with the backup, or (a file that isn't one, a full
+ *  disk) throw with nothing replaced. Returns how many rows this version
+ *  couldn't store: the rest still comes back. */
 function restoreFromZip(zip) {
-  const data = JSON.parse(zip.readAsText('database.json'));
+  let data = null;
+  try { data = JSON.parse(zip.readAsText('database.json')); } catch { /* not one of ours */ }
+  if (!Array.isArray(data?.users) || !Array.isArray(data.notes)) throw new BackupError("This isn't a NoteTrace backup. Nothing was changed.");
+  // Before the data: a bad entry or a full disk stops here.
+  _restoreFiles(zip);
+  let left = 0;
 
   // Signed-out sessions stay signed out (lib/session-version.js).
   keepSessionVersions(() => db.transaction(() => {
@@ -285,74 +298,34 @@ function restoreFromZip(zip) {
     db.prepare('DELETE FROM ai_chat_history').run();
     db.prepare('DELETE FROM user_settings').run();
     db.prepare('DELETE FROM app_config').run();
-    if (_selectIfExists('user_oidc_links').length === 0) {} // no-op probe
-    try { db.prepare('DELETE FROM user_oidc_links').run(); } catch {}
-    try { db.prepare('DELETE FROM oidc_providers').run(); } catch {}
+    db.prepare('DELETE FROM user_oidc_links').run();
+    db.prepare('DELETE FROM oidc_providers').run();
     db.prepare('DELETE FROM users').run();
 
-    const insUser = db.prepare(`
-      INSERT OR IGNORE INTO users (id, username, password_hash, full_name, nickname, email, birthday, gender, avatar_url, role, created_at)
-      VALUES (@id, @username, @password_hash, @full_name, @nickname, @email, @birthday, @gender, @avatar_url, @role, @created_at)
-    `);
-    for (const u of data.users || []) insUser.run(_withDefaults(u, {
-      full_name: null, nickname: null, email: null, birthday: null, gender: null, avatar_url: null, role: 'user',
-    }));
-
-    const insSettings = db.prepare(`
-      INSERT OR IGNORE INTO user_settings (user_id, key, value, updated_at, deleted_at)
-      VALUES (@user_id, @key, @value, @updated_at, @deleted_at)
-    `);
-    for (const s of data.user_settings || []) insSettings.run(_withDefaults(s, { updated_at: null, deleted_at: null }));
-
-    const insConfig = db.prepare(`
-      INSERT OR REPLACE INTO app_config (key, value) VALUES (@key, @value)
-    `);
-    for (const c of data.app_config || []) insConfig.run(c);
-
-    // Domain tables use the schema-driven helper: every column PRAGMA
-    // reports is included in the INSERT, so a future ALTER TABLE never
-    // silently drops a column at restore time, and ai_chat_history's
-    // updated_at is written back verbatim instead of being replaced by
-    // the AFTER INSERT trigger.
-    function _bulkRestoreSchemaDriven(table, rows) {
-      if (!Array.isArray(rows) || rows.length === 0) return;
-      const cols = _columnsOf(table);
-      if (cols.length === 0) return;
-      const colList = cols.join(', ');
-      const ph = cols.map(c => '@' + c).join(', ');
-      const ins = db.prepare(`INSERT OR IGNORE INTO ${table} (${colList}) VALUES (${ph})`);
-      const defaults = _defaultsOf(table);
-      for (const r of rows) ins.run(_withDefaults(r, defaults));
-    }
-    _bulkRestoreSchemaDriven('ai_chat_history', data.ai_chat_history);
-    _bulkRestoreSchemaDriven('notes',           data.notes);
-    _bulkRestoreSchemaDriven('labels',          data.labels);
-    _bulkRestoreSchemaDriven('checklist_items', data.checklist_items);
-    _bulkRestoreSchemaDriven('note_labels',     data.note_labels);
-    _bulkRestoreSchemaDriven('note_versions',   data.note_versions);
-    _bulkRestoreSchemaDriven('note_members',    data.note_members);
-    _bulkRestoreSchemaDriven('note_attachments', data.note_attachments);
-
-    // Side tables. Schema-driven INSERTs (column list pulled from PRAGMA)
-    // so a backup made on a slightly different schema version still
-    // restores cleanly: extra columns get nulled, missing columns skipped.
+    // Schema-driven: every column this version has, so an ALTER TABLE never
+    // silently drops one here. A column the backup doesn't have gets its
+    // default, one only the backup has is skipped. A row that can't be
+    // stored is left out and counted, so none goes missing without a word.
     // Emptied first even when the backup holds none of it: an invite made
     // since (its maker's delete leaves it) doesn't stay.
     function _restoreTable(table, rows) {
-      const cols = _columnsOf(table);
-      if (cols.length === 0) return; // table not present in this build
-      try { db.prepare(`DELETE FROM ${table}`).run(); } catch {}
+      db.prepare(`DELETE FROM ${table}`).run();
       if (!Array.isArray(rows) || rows.length === 0) return;
-      const colList = cols.join(', ');
-      const ph = cols.map(c => '@' + c).join(', ');
-      const ins = db.prepare(`INSERT OR IGNORE INTO ${table} (${colList}) VALUES (${ph})`);
+      const cols = _columnsOf(table);
+      const ins = db.prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(c => '@' + c).join(', ')})`);
       const defaults = _defaultsOf(table);
-      for (const r of rows) ins.run(_withDefaults(r, defaults));
+      for (const r of rows) {
+        try { ins.run(_withDefaults(r, defaults)); }
+        catch (e) {
+          if (!String(e.code).startsWith('SQLITE_CONSTRAINT')) throw e;
+          left++;
+          logger.warn(`[backup] restore: a ${table} row was left out (id ${r?.id ?? '?'}): ${e.message}`);
+        }
+      }
     }
-    // See TODO(review) in dumpDatabase: pending invitations only.
-    _restoreTable('invite_tokens',         data.invite_tokens);
-    _restoreTable('api_tokens',            data.api_tokens);
-    _restoreTable('webhooks',              data.webhooks);
+    for (const t of ['users', 'user_settings', 'app_config', 'ai_chat_history', 'notes', 'labels', 'checklist_items',
+      'note_labels', 'note_versions', 'note_members', 'note_attachments', 'invite_tokens', 'api_tokens', 'webhooks',
+      'oidc_providers', 'user_oidc_links']) _restoreTable(t, data[t]);
 
     // Two-step sign-in (nutritrace#222): secrets as stored (locked with this
     // server's two-step key, so on another server they can't be opened and
@@ -361,103 +334,79 @@ function restoreFromZip(zip) {
     // sign-in is off for everyone after restoring it. The users above
     // cascaded the old rows away; rows for an account the archive lacks are
     // skipped.
-    db.prepare('DELETE FROM user_two_step').run();
-    db.prepare('DELETE FROM user_two_step_recovery').run();
     const restoredUsers = new Set(db.prepare('SELECT id FROM users').all().map(r => r.id));
-    const insTwoStep = db.prepare(`
-      INSERT OR IGNORE INTO user_two_step (user_id, secret_enc, enabled, last_step, created_at, enabled_at)
-      VALUES (@user_id, @secret_enc, @enabled, @last_step, COALESCE(@created_at, datetime('now')), @enabled_at)
-    `);
-    for (const t of (data.user_two_step || []).filter(x => restoredUsers.has(x.user_id))) insTwoStep.run({
-      enabled: 0, last_step: 0, created_at: null, enabled_at: null, ...t,
-    });
-    const insRecovery = db.prepare(`
-      INSERT OR IGNORE INTO user_two_step_recovery (id, user_id, code_hash, used_at, created_at)
-      VALUES (@id, @user_id, @code_hash, @used_at, COALESCE(@created_at, datetime('now')))
-    `);
-    for (const r of (data.user_two_step_recovery || []).filter(x => restoredUsers.has(x.user_id))) insRecovery.run({
-      id: null, used_at: null, created_at: null, ...r,
-    });
-
-    // An email changed and not confirmed yet: without its row, the restored
-    // account's new address would count as confirmed.
-    db.prepare('DELETE FROM user_email_changes').run();
-    const insEmailChange = db.prepare(`INSERT OR IGNORE INTO user_email_changes (user_id, email, previous_email, changed_at) VALUES (@user_id, @email, @previous_email, @changed_at)`);
-    for (const c of (data.user_email_changes || []).filter(x => restoredUsers.has(x.user_id))) insEmailChange.run({
-      email: null, previous_email: null, changed_at: Date.now(), ...c,
-    });
-
-    // OIDC — restore only when target tables exist.
-    try {
-      const insProvider = db.prepare(`
-        INSERT OR IGNORE INTO oidc_providers (id, issuer_url, client_id, client_secret, redirect_uris, scope,
-          token_endpoint_auth_method, response_types,
-          id_token_signed_response_alg, userinfo_signed_response_alg, request_timeout_ms,
-          auto_register, auto_link_verified_email, auto_register_new_users,
-          admin_group_claim, admin_group_value,
-          display_name, logo_url, is_active, created_at, updated_at)
-        VALUES (@id, @issuer_url, @client_id, @client_secret, @redirect_uris, @scope,
-          @token_endpoint_auth_method, @response_types,
-          @id_token_signed_response_alg, @userinfo_signed_response_alg, @request_timeout_ms,
-          @auto_register, @auto_link_verified_email, @auto_register_new_users,
-          @admin_group_claim, @admin_group_value,
-          @display_name, @logo_url, @is_active, @created_at, @updated_at)
-      `);
-      for (const p of data.oidc_providers || []) insProvider.run(_withDefaults(p, {
-        scope: 'openid email profile', token_endpoint_auth_method: 'client_secret_basic',
-        response_types: 'code', id_token_signed_response_alg: 'RS256',
-        userinfo_signed_response_alg: null, request_timeout_ms: 8000,
-        auto_register: 0, auto_link_verified_email: 1, auto_register_new_users: 0,
-        admin_group_claim: null, admin_group_value: null,
-        display_name: null, logo_url: null, is_active: 1,
-        redirect_uris: '[]', created_at: null, updated_at: null,
-      }));
-
-      const insLink = db.prepare(`
-        INSERT OR IGNORE INTO user_oidc_links (id, user_id, oidc_provider_id, oidc_sub, email_verified, last_login_at, created_at)
-        VALUES (@id, @user_id, @oidc_provider_id, @oidc_sub, @email_verified, @last_login_at, @created_at)
-      `);
-      for (const l of data.user_oidc_links || []) insLink.run(_withDefaults(l, {
-        email_verified: 0, last_login_at: null, created_at: null,
-      }));
-    } catch {} // tables don't exist — skip silently
+    for (const t of ['user_two_step', 'user_two_step_recovery', 'user_email_changes']) {
+      _restoreTable(t, (data[t] || []).filter(r => restoredUsers.has(r.user_id)));
+    }
 
     // Rows a device may hold that the backup doesn't: kept as deleted, so
     // devices drop them.
     keepGone(before);
+    left += _dropOrphans();
   })(), data.users);
 
-  // Restore images — guard against zip-slip and zip-bomb attacks
+  logTwoStepAfterRestore();
+  // A backup from before TraceApps/cooktrace#92 holds secrets in the clear: stored encrypted.
+  try { sealStoredSecrets(db); } catch (e) { logger.warn(`[secrets] not sealed after restore: ${e.message}`); }
+  return left;
+}
+
+/** What pointed at a row that was left out: emptied where deleting that row
+ *  would have, else left out too, or the whole restore would be refused.
+ *  Returns how many rows went. */
+function _dropOrphans() {
+  let gone = 0;
+  for (let found; (found = db.pragma('foreign_key_check')).length;) {
+    const done = new Set();
+    for (const { table, rowid, fkid } of found) {
+      const fk = db.pragma(`foreign_key_list(${table})`).filter(f => f.id === fkid);
+      if (fk[0].on_delete === 'SET NULL') {
+        db.prepare(`UPDATE ${table} SET ${fk.map(f => `${f.from} = NULL`).join(', ')} WHERE rowid = ?`).run(rowid);
+      } else if (!done.has(`${table}:${rowid}`)) {
+        done.add(`${table}:${rowid}`);
+        gone += db.prepare(`DELETE FROM ${table} WHERE rowid = ?`).run(rowid).changes;
+        logger.warn(`[backup] restore: a ${table} row was left out: what it belongs to is missing`);
+      }
+    }
+  }
+  return gone;
+}
+
+// Writes the backup's files into the uploads folder, guarded against
+// zip-slip and zip bombs: every entry is checked before any is written.
+function _restoreFiles(zip) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   const uploadsResolved = path.resolve(UPLOADS_DIR);
-  const MAX_ENTRIES = 10_000;
+  const MAX_ENTRIES = 100_000;
   const MAX_BYTES   = 5 * 1024 * 1024 * 1024;
-  let extracted = 0;
-  let totalBytes = 0;
+  const tooBig = () => new BackupError(`Backup uncompressed size exceeds ${MAX_BYTES} bytes (zip-bomb defense)`);
+  const files = [];
+  let declared = 0;
   for (const entry of zip.getEntries()) {
     if (!entry.entryName.startsWith('images/') || entry.isDirectory) continue;
-    if (++extracted > MAX_ENTRIES) throw new Error(`Backup contains too many image entries (>${MAX_ENTRIES})`);
+    if (files.length >= MAX_ENTRIES) throw new BackupError(`Backup contains too many image entries (>${MAX_ENTRIES})`);
     const rel = entry.entryName.slice('images/'.length);
     if (!rel || rel.includes('..') || path.isAbsolute(rel)) {
-      throw new Error(`Refusing unsafe path in backup: ${entry.entryName}`);
+      throw new BackupError(`Refusing unsafe path in backup: ${entry.entryName}`);
     }
     // Defensive: skip dot-prefixed paths so a legacy backup (made
-    // before the addDir filter landed) can't repopulate
+    // before the addDir filter was there) can't repopulate
     // .import-cache or other transient dirs on restore.
     if (rel.split('/').some(seg => seg.startsWith('.'))) continue;
     const dest = path.resolve(UPLOADS_DIR, rel);
     if (!dest.startsWith(uploadsResolved + path.sep)) {
-      throw new Error(`Refusing path traversal in backup: ${entry.entryName}`);
+      throw new BackupError(`Refusing path traversal in backup: ${entry.entryName}`);
     }
+    if ((declared += entry.header.size) > MAX_BYTES) throw tooBig();
+    files.push({ entry, dest });
+  }
+  let written = 0;
+  for (const { entry, dest } of files) {
     const bytes = entry.getData();
-    totalBytes += bytes.length;
-    if (totalBytes > MAX_BYTES) throw new Error(`Backup uncompressed size exceeds ${MAX_BYTES} bytes (zip-bomb defense)`);
+    if ((written += bytes.length) > MAX_BYTES) throw tooBig();
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, bytes);
   }
-  logTwoStepAfterRestore();
-  // A backup from before TraceApps/cooktrace#92 holds secrets in the clear: stored encrypted.
-  try { sealStoredSecrets(db); } catch (e) { logger.warn(`[secrets] not sealed after restore: ${e.message}`); }
 }
 
 // A column a backup's row doesn't have (one added since it was made) gets
@@ -622,20 +571,18 @@ router.post('/:name/restore', requireAdmin, (req, res) => {
   const filePath = path.join(BACKUPS_DIR, filename);
   if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Not found' });
   try {
-    restoreFromZip(new AdmZip(filePath));
-    res.json({ ok: true });
+    res.json({ ok: true, leftOut: restoreFromZip(new AdmZip(filePath)) });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
 router.post('/upload-restore', requireAdmin, upload.single('backup'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
   try {
-    restoreFromZip(new AdmZip(req.file.path));
-    res.json({ ok: true });
+    res.json({ ok: true, leftOut: restoreFromZip(new AdmZip(req.file.path)) });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   } finally {
     try { fs.unlinkSync(req.file.path); } catch {}
   }

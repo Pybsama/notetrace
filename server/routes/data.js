@@ -6,24 +6,23 @@ import { isServerOnlyKey } from '../lib/server-only-keys.js';
 import { isSecretSetting } from '../lib/secret-settings.js';
 import { exportTables } from '../lib/data-import.js';
 import { importData } from '../lib/import-data.js';
+import { clearAllData } from '../lib/notes.js';
 
 const router = Router();
 router.use(requireAuth);
 
 const uid = req => userMgmtActive() ? req.user.id : null;
 
-// Tables scoped by user_id that have a soft-delete column. DELETE +
-// live-export both filter deleted_at IS NULL so users only see rows
-// they can still see in the UI.
+// Tables scoped by user_id that have a soft-delete column. The export
+// filters deleted_at IS NULL so users only see rows they can still see in
+// the UI.
 const TABLES = ['notes'];
 
-// Everything that hangs off notes, exported with them. Not touched by
-// DELETE / directly: trashing the notes is what the user asked for.
+// Everything that hangs off notes, exported with them.
 const TABLES_NOTE_CHILDREN = ['labels', 'checklist_items', 'note_labels', 'note_attachments'];
 
 // User-owned tables that also carry deleted_at (soft-delete). Same
-// filter as TABLES on export; not touched by DELETE, which is scoped to
-// the primary content set only.
+// filter as TABLES on export; Clear All Data leaves them.
 const TABLES_SOFT_DELETE_EXTRA = ['user_settings'];
 
 // User-owned tables with no deleted_at: hard-delete only. Include
@@ -31,14 +30,7 @@ const TABLES_SOFT_DELETE_EXTRA = ['user_settings'];
 const TABLES_HARD = ['ai_chat_history'];
 
 router.delete('/', wrap((req, res) => {
-  const u = uid(req);
-  for (const t of TABLES) {
-    if (u == null) {
-      db.prepare(`UPDATE ${t} SET deleted_at = datetime('now'), updated_at = datetime('now') WHERE deleted_at IS NULL`).run();
-    } else {
-      db.prepare(`UPDATE ${t} SET deleted_at = datetime('now'), updated_at = datetime('now') WHERE user_id = ? AND deleted_at IS NULL`).run(u);
-    }
-  }
+  clearAllData(uid(req));
   res.json({ ok: true });
 }));
 

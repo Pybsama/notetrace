@@ -24,7 +24,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
-- **Export JSON saves your notes.** On a server, the file held only your settings, and Import JSON brought only settings back. It now holds your notes with their checklists, labels and earlier versions, your Trace chat and settings, and Import JSON adds them to any account or to the Android app without a server. Pictures and files aren't in it; Full Backup has those. **If you kept a JSON export as a backup, make a new one after updating.**
+- **Export JSON saves your notes.** On a server, the file held only your settings, and Import JSON brought only settings back. It now holds your notes with their checklists, labels and earlier versions, your Trace chat and settings, and Import JSON adds them to any account or to the Android app without a server. Pictures and files aren't in it; Full Backup has those. From the Android app without a server they are in it, and another phone gets them back. **If you kept a JSON export as a backup, make a new one after updating.**
 - **An email address waiting to be confirmed is in the Full Backup.** After a restore, an address someone had just changed and not confirmed yet counted as confirmed. It now waits for confirmation as it did before.
 - **Restoring an earlier version of a checklist keeps its due dates in the Android app without a server.** They were lost, with their repeats.
 - **A picture that's no longer on the server is reported as missing.** The server answered with the app's own page, which a phone could keep as if it were the picture.
@@ -33,6 +33,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **The microphone on the Capture a thought bar starts recording right away.** It opened the recorder and waited for a second click on Record.
 - **Back right after first setup no longer reopens the setup screens.**
 - **Update notices no longer cover the title of an open note.** They wait underneath until you close it.
+- **Phone backups reach Documents on Android 10.** The app couldn't write there, so scheduled backups were never saved. Android asks once for access to files.
+- **Backups made on the phone hold everything.** In the Android app without a server, a backup now includes your settings and profile, and no longer writes API keys, passwords or tokens into the file. The phone you restore on keeps its own keys, app lock and backup schedule.
+- **Restoring a phone backup works fully or changes nothing.** A damaged file or full storage could leave half of your notes and still say the backup was restored. Pictures also show after restoring on another phone, and the app says so when a file couldn't be included in a backup.
+- **Export JSON on a connected phone includes changes not sent yet**, and works while the server can't be reached.
+- **A server restore refuses a file that isn't a NoteTrace backup.** It wiped everything instead. A backup from an older version with single sign-on set up restores again, and a restore that fails leaves your data as it was. If single items can't be restored, it brings back the rest and says how many.
+- **Full Backup holds your pictures and files on a server without `UPLOADS_PATH` set.** It looked in the wrong folder and left them out without saying so. The setup in the README sets it, and those backups were fine. If yours doesn't, make a new backup after updating.
+- **Clear All Data clears everything it says.** Labels, checklist items, attachments, public links, shares, earlier versions and Trace's chat were left behind. In the Android app without a server it deleted nothing, and on a connected phone, unsent notes came back.
+- **Clear All Settings also stops what it cleared.** A push service or CookTrace link you had cleared kept working.
+- **Settings search finds every setting by its full name, in your language.** Typing "Accent Color" or "Keyboard Shortcuts" found nothing. It also scrolls to more of the settings it finds.
+- **The notes you choose for your watch are the ones it shows.** With the phone connected to a server, the watch could show other notes or none. If yours are wrong, choose them again in Settings > Notes.
+- **Push All sends pictures and files too.** A server that had lost its data got the notes back without their attachments listed.
+
+### Security
+
+- **Usernames and email addresses are always shown as plain text** on the Forgot Password, Reset Password and Accept Invite pages. One written as HTML could change the page.
 
 ---
 

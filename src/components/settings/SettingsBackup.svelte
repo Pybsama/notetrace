@@ -15,7 +15,6 @@
   import { slide } from 'svelte/transition';
   import { showSuccess, showError } from '../../stores/toast.js';
   import { confirmDialog } from '../../stores/confirmDialog.js';
-  import { DB } from '../../lib/db.js';
   import { isNative, getServerUrl, getAuthToken, apiUrl } from '../../lib/platform.js';
   import { currentUser, userMgmtActive } from '../../stores/auth.js';
   import TimePicker from '../ui/TimePicker.svelte';
@@ -269,8 +268,10 @@
       });
       if (!res.ok) throw new Error((await res.json()).error || `HTTP ${res.status}`);
       restoreStatus = { label: 'Reloading…', percent: 100 };
+      const { leftOut } = await res.json();
       showSuccess($_('backup_page.toast.restored_reloading'));
-      setTimeout(() => window.location.reload(), 800);
+      if (leftOut) showError($_('backup_page.toast.restored_partly', { values: { count: leftOut } }));
+      setTimeout(() => window.location.reload(), leftOut ? 6000 : 800);
     } catch (e) {
       showError(e.message || 'Restore failed');
       restoreStatus = null;
@@ -304,8 +305,10 @@
       });
       if (!res.ok) throw new Error((await res.json()).error || `HTTP ${res.status}`);
       restoreStatus = { label: 'Reloading…', percent: 100 };
+      const { leftOut } = await res.json();
       showSuccess($_('backup_page.toast.restored_reloading'));
-      setTimeout(() => window.location.reload(), 800);
+      if (leftOut) showError($_('backup_page.toast.restored_partly', { values: { count: leftOut } }));
+      setTimeout(() => window.location.reload(), leftOut ? 6000 : 800);
     } catch (e) {
       showError(e.message || 'Restore failed');
       restoreStatus = null;
@@ -315,65 +318,34 @@
   }
 
   // ── Danger zone ────────────────────────────────────────────────────────
-  // Mirrors NutriTrace exactly. Two destructive operations:
-  //   * Clear all data: soft-deletes every note
-  //     list rows for the current user (server keeps tombstones so sync
-  //     across devices propagates the deletion correctly).
-  //   • Clear all settings — wipes per-user user_settings rows on the
-  //     server and removes the wl_u<id>_* localStorage prefix so the next
-  //     load sees defaults. Keeps notes intact.
-  let showClearDialog = false;
-  let showClearSettingsDialog = false;
-
-  async function clearAllData() {
+  // Clear all data (notes, labels, Trace chat) and Clear all settings, here
+  // and on the server when there is one (lib/clear-data.js).
+  async function _clear(which, done) {
     try {
-      const res = await fetch(apiUrl('/api/data'), { method: 'DELETE', ..._fetchOpts() });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
-      showSuccess($_('backup_page.toast.all_data_cleared'));
-      // Reload so every route's local state re-fetches and reflects
-      // the empty database.
-      setTimeout(() => location.reload(), 800);
-    } catch (e) { showError($_('backup_page.toast.clear_failed', { values: { msg: e.message || e } })); }
-  }
-
-  async function clearAllSettings() {
-    try {
-      const res = await fetch(apiUrl('/api/settings'), { method: 'DELETE', ..._fetchOpts() });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
-      // Wipe per-user prefixed localStorage so client-side stores reset
-      // to defaults on reload. Mirrors NT's prefix logic verbatim.
-      const { settingPrefix } = await import('../../lib/setting-key.js');
-      const prefix = settingPrefix();
-      const keys = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && k.startsWith(prefix)) keys.push(k);
-      }
-      keys.forEach(k => localStorage.removeItem(k));
-      // Keep wizard from re-running — settings cleared is not a fresh install.
-      DB.setSetting('setupComplete', true);
-      showSuccess($_('backup_page.toast.all_settings_cleared'));
+      await (await import('../../lib/clear-data.js'))[which]();
+      showSuccess(done);
+      // Reload so every route's local state re-fetches.
       setTimeout(() => location.reload(), 800);
     } catch (e) { showError($_('backup_page.toast.clear_failed', { values: { msg: e.message || e } })); }
   }
 
   async function _confirmClearAllData() {
     const ok = await confirmDialog({
-      title: 'Clear all data?',
-      message: 'This will permanently delete all notes. Settings and credentials are kept. This cannot be undone.',
-      confirmText: 'Delete All Data',
+      title: $_('backup_page.clear_all_data_title'),
+      message: $_('backup_page.clear_all_data_message'),
+      confirmText: $_('backup_page.clear_all_data_confirm'),
       dangerous: true,
     });
-    if (ok) await clearAllData();
+    if (ok) await _clear('clearAllData', $_('backup_page.toast.all_data_cleared'));
   }
   async function _confirmClearAllSettings() {
     const ok = await confirmDialog({
-      title: 'Clear all settings?',
-      message: 'This will reset all preferences, credentials, and API keys to defaults. Notes and other data are kept. This cannot be undone.',
-      confirmText: 'Clear All Settings',
+      title: $_('backup_page.clear_all_settings_title'),
+      message: $_('backup_page.clear_all_settings_message'),
+      confirmText: $_('backup_page.clear_all_settings'),
       dangerous: true,
     });
-    if (ok) await clearAllSettings();
+    if (ok) await _clear('clearAllSettings', $_('backup_page.toast.all_settings_cleared'));
   }
 
   // ── Portable JSON ─────────────────────────────────────────────────────
@@ -422,6 +394,7 @@
       showError(e.message || 'Export failed');
     }
   }
+  let jsonBusy = false;
   function importBackup() {
     if (importJsonInput) importJsonInput.click();
   }
@@ -463,7 +436,8 @@
       const { Filesystem, Directory } = await import('@capacitor/filesystem');
       await Filesystem.mkdir({ path: LOCAL_BACKUP_DIR, directory: Directory.Documents, recursive: true }).catch(() => {});
       await Filesystem.writeFile({ path: `${LOCAL_BACKUP_DIR}/${filename}`, data: btoa(binary), directory: Directory.Documents });
-      showSuccess($_('backup_page.toast.backup_saved'));
+      if (blob.missed?.length) showError($_('backup_page.toast.files_missed', { values: { count: blob.missed.length, names: blob.missed.map(f => f.split('/').pop()).join(', ') } }));
+      else showSuccess($_('backup_page.toast.backup_saved'));
       await loadLocalBackups();
     } catch (e) {
       showError(e.message || 'Backup failed');
@@ -484,7 +458,7 @@
       showSuccess($_('backup_page.toast.restored_reloading'));
       setTimeout(() => window.location.reload(), 400);
     } catch (e) {
-      showError(e.message || 'Restore failed');
+      showError(e.code === 'NOT_A_BACKUP' ? $_('backup_page.toast.not_a_backup') : (e.message || 'Restore failed'));
     } finally {
       localZipStatus = '';
       localBackupBusy = false;
@@ -538,6 +512,8 @@
     const file = e.target.files?.[0];
     if (!file) return;
     if (importJsonInput) importJsonInput.value = '';
+    if (jsonBusy) return;
+    jsonBusy = true;
     try {
       const text = await file.text();
       const data = JSON.parse(text);
@@ -554,8 +530,11 @@
       if (done.changed) setTimeout(() => window.location.reload(), done.files || done.inTrash ? 5000 : 1500);
     } catch (e) {
       if (e?.status === 413) showError($_('backup_page.toast.import_too_large'));
+      else if (e?.status === 404) showError($_('backup_page.toast.import_needs_newer'));
       else if (e instanceof SyntaxError) showError($_('backup_page.toast.not_an_export'));
       else showError(e.message || 'Import failed');
+    } finally {
+      jsonBusy = false;
     }
   }
 </script>
@@ -850,22 +829,22 @@
 
   <!-- ── PORTABLE JSON EXPORT ─────────────────────────────────────── -->
   <p class="settings-group-heading">{$_('backup_page.portable_json')}</p>
-  <p class="settings-group-sub">{$_('backup_page.portable_json_sub')}</p>
+  <p class="settings-group-sub">{$_(isNative && !serverEnabled ? 'backup_page.portable_json_sub_local' : 'backup_page.portable_json_sub')}</p>
   <div class="card settings-card">
     <button class="setting-row setting-action" on:click={exportBackup}>
       <span class="material-symbols-rounded si" style="color:var(--accent)">download</span>
       <div>
         <span class="setting-label">{$_('backup_page.export_json')}</span>
-        <div class="setting-desc">Lighter format: JSON only, no images. Useful for sharing data between accounts or quick text-based exports.</div>
+        <div class="setting-desc">{$_(isNative && !serverEnabled ? 'backup_page.export_json_desc_local' : 'backup_page.export_json_desc')}</div>
       </div>
       <span class="material-symbols-rounded text-3" style="font-size:18px;flex-shrink:0">chevron_right</span>
     </button>
     <div class="setting-divider"></div>
-    <button class="setting-row setting-action" on:click={importBackup}>
+    <button class="setting-row setting-action" on:click={importBackup} disabled={jsonBusy}>
       <span class="material-symbols-rounded si" style="color:var(--accent)">upload</span>
       <div>
         <span class="setting-label">{$_('backup_page.import_json')}</span>
-        <div class="setting-desc">Restores from a previously exported JSON file. Merges with existing data and does not erase what's already here.</div>
+        <div class="setting-desc">{$_('backup_page.import_json_desc')}</div>
       </div>
       <span class="material-symbols-rounded text-3" style="font-size:18px;flex-shrink:0">chevron_right</span>
     </button>
@@ -880,7 +859,7 @@
       <span class="material-symbols-rounded si" style="color:var(--danger);background:color-mix(in srgb,var(--danger) 14%,transparent)">delete_forever</span>
       <div>
         <span class="setting-label" style="color:var(--danger)">{$_('backup_page.clear_all_data')}</span>
-        <div class="setting-desc">Permanently deletes all notes. Settings and credentials are kept.</div>
+        <div class="setting-desc">{$_('backup_page.clear_all_data_desc')}</div>
       </div>
       <span class="material-symbols-rounded" style="font-size:18px;color:var(--danger);flex-shrink:0">chevron_right</span>
     </button>
@@ -889,7 +868,7 @@
       <span class="material-symbols-rounded si" style="color:var(--danger);background:color-mix(in srgb,var(--danger) 14%,transparent)">manage_history</span>
       <div>
         <span class="setting-label" style="color:var(--danger)">{$_('backup_page.clear_all_settings')}</span>
-        <div class="setting-desc">Resets all preferences, credentials, and API keys to defaults. Notes and other data are kept.</div>
+        <div class="setting-desc">{$_('backup_page.clear_all_settings_desc')}</div>
       </div>
       <span class="material-symbols-rounded" style="font-size:18px;color:var(--danger);flex-shrink:0">chevron_right</span>
     </button>

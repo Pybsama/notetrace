@@ -220,7 +220,7 @@
           bind:value={smtpPort} disabled={envLocks.smtp} />
       </div>
       <div class="form-group" style="display:flex;flex-direction:column;gap:6px;justify-content:flex-end;padding-bottom:2px">
-        <span class="form-label">TLS</span>
+        <span class="form-label">{$_('settings_email_ct.tls')}</span>
         <Toggle checked={smtpSecure} label="TLS" on:change={e => smtpSecure = e.detail} disabled={envLocks.smtp} />
       </div>
     </div>

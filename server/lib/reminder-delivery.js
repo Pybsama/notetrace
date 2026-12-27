@@ -24,7 +24,7 @@ export { LATE_WINDOW_MS };
 const KIND = 'note_reminder';
 
 function _setting(userId, key) {
-  const r = db.prepare(`SELECT value FROM user_settings WHERE user_id IS ? AND key = ?`).get(userId ?? null, key);
+  const r = db.prepare(`SELECT value FROM user_settings WHERE user_id IS ? AND key = ? AND deleted_at IS NULL`).get(userId ?? null, key);
   if (!r) return null;
   return readSettingRaw(key, r.value);
 }

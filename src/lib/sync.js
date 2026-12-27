@@ -949,7 +949,7 @@ export async function pushAllFromDevice() {
   if (!_shouldRun()) return { ok: false, reason: 'not-server-mode' };
   const { getDb } = await import('./db-native.js');
   const db = await getDb();
-  const tables = ['notes', 'labels', 'checklist_items', 'note_labels', 'ai_chat_history'];
+  const tables = ['notes', 'labels', 'checklist_items', 'note_labels', 'note_attachments', 'ai_chat_history'];
   for (const t of tables) {
     await db.run(`UPDATE ${t} SET sync_status = 'pending'`, []);
   }

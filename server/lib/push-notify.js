@@ -43,7 +43,7 @@ try {
 
 function _getUserSetting(userId, key) {
   // IS so single-user mode (user_id NULL) finds its settings too.
-  const row = db.prepare('SELECT value FROM user_settings WHERE user_id IS ? AND key = ?').get(userId ?? null, key);
+  const row = db.prepare('SELECT value FROM user_settings WHERE user_id IS ? AND key = ? AND deleted_at IS NULL').get(userId ?? null, key);
   if (!row?.value) return '';
   return readSettingRaw(key, row.value);
 }

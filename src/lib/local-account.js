@@ -225,9 +225,9 @@ export async function copyTag() {
   return _readOwner();
 }
 
-/** A local backup is about to replace the copy: nothing still running
- *  writes into it, and no sync starts, until afterRestore (or endRestore,
- *  if the restore fails). */
+/** A local backup is about to replace the copy, or Clear All Data to empty
+ *  it (lib/clear-data.js): nothing still running writes into it, and no
+ *  sync starts, until afterRestore (or endRestore). */
 let _restoring = false;
 export async function beforeRestore() {
   _restoring = true;

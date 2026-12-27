@@ -120,7 +120,7 @@
     <div class="setting-divider"></div>
     <div class="setting-row">
       <div>
-        <span class="setting-label">Force Mobile Layout</span>
+        <span class="setting-label">{$_('settings_page.appearance.force_mobile_layout')}</span>
         <div class="setting-desc">Keep the mobile single-column layout even on wide screens.</div>
       </div>
       <Toggle label="Force Mobile Layout" checked={$forceMobileLayout} on:change={e => forceMobileLayout.set(e.detail)} />

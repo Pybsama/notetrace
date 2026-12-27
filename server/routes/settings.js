@@ -5,6 +5,7 @@ import { requireAuth, userMgmtActive } from '../middleware/auth.js';
 import { isServerOnlyKey } from '../lib/server-only-keys.js';
 import { fetchChecked, serviceBase } from '../lib/ssrf-guard.js';
 import { clientSetting, readSettingRaw, settingToStore } from '../lib/secret-settings.js';
+import { unlink as unlinkCooktrace } from '../lib/cooktrace.js';
 
 // Push services usually live on the home network, so that's allowed for
 // every account; the address is still checked, and a redirect only
@@ -91,10 +92,12 @@ router.put('/bulk', wrap((req, res) => {
 }));
 
 // DELETE /api/settings — clear all settings for the current user
+// The rows stay, emptied, to tell the account's phones. Without accounts the
+// browser has the settings, and only the CookTrace link is here.
 router.delete('/', wrap((req, res) => {
   if (userMgmtActive() && req.user) {
-    db.prepare(`UPDATE user_settings SET deleted_at = datetime('now'), updated_at = datetime('now') WHERE user_id = ?`).run(req.user.id);
-  }
+    db.prepare(`UPDATE user_settings SET value = NULL, deleted_at = datetime('now'), updated_at = datetime('now') WHERE user_id = ?`).run(req.user.id);
+  } else unlinkCooktrace(null);
   res.json({ ok: true });
 }));
 
@@ -135,7 +138,7 @@ async function _pushTestHandler(req, res) {
   const svc = service || 'gotify';
 
   function _s(key) {
-    const r = db.prepare('SELECT value FROM user_settings WHERE user_id=? AND key=?').get(u, key);
+    const r = db.prepare('SELECT value FROM user_settings WHERE user_id=? AND key=? AND deleted_at IS NULL').get(u, key);
     return r?.value ? readSettingRaw(key, r.value) : '';
   }
 

@@ -250,6 +250,11 @@ export async function getDb() {
   return _initPromise;
 }
 
+/** Several statements ({ statement, values }) in one transaction: all or none. */
+export async function dbExec(statements) {
+  if (statements.length) await (await getDb()).executeSet(statements);
+}
+
 /**
  * Boot hook. Called from main.js on native; no-op on web. Safe to call
  * multiple times; the underlying getDb() memoises.
@@ -930,20 +935,22 @@ export async function dbCountUnsynced({ settings = true } = {}) {
 // pull cursor: gone, so the next sync fills the copy from the account now
 // signed in. The install id and one-time markers in sync_meta stay.
 const _ACCOUNT_TABLES = [...SYNC_TABLES, 'note_versions', 'user_settings', 'sync_log'];
-export async function dbClearUserData() {
+// `settings: false` keeps the settings (Clear All Data, lib/clear-data.js).
+export async function dbClearUserData({ settings = true } = {}) {
   if (!isNative) return;
   const db = await getDb();
+  const tables = _ACCOUNT_TABLES.filter(t => settings || t !== 'user_settings');
   // One statement per call: the Android plugin runs only the first
   // statement of each line it splits a script into, so a script of
   // deletes would leave most tables as they were.
-  for (const t of _ACCOUNT_TABLES) await db.run(`DELETE FROM ${t}`, []);
+  for (const t of tables) await db.run(`DELETE FROM ${t}`, []);
   await db.run(`DELETE FROM edit_times`, []);
   await db.run(`DELETE FROM sync_meta WHERE key = 'server_bases_done'`, []);
   await db.run(`DELETE FROM sync_meta WHERE key = 'last_pull_at'`, []);
   await db.run(`DELETE FROM sync_meta WHERE key = 'history_upload_through'`, []);
   // Read back: a copy that still holds anything is never shown as cleared
   // (lib/local-account.js shows the error screen instead).
-  for (const t of _ACCOUNT_TABLES) {
+  for (const t of tables) {
     const left = Number((await db.query(`SELECT COUNT(*) AS n FROM ${t}`, []))?.values?.[0]?.n || 0);
     if (left) throw new Error(`could not clear ${t}`);
   }

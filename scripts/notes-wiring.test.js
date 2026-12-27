@@ -64,10 +64,12 @@ test('backup dumps and restores every note table', () => {
     .filter(([, name, body]) => name === 'notes' || name === 'labels' || /\bnote_id\b/.test(body))
     .map(([, name]) => name);
   assert.ok(noteTables.includes('note_members'), `schema parse found ${noteTables}`);
+  const restored = backup.match(/for \(const t of (\[[^\]]*\])\) _restoreTable\(t, data\[t\]\)/)?.[1] || '';
   for (const t of noteTables) {
     assert.match(backup, new RegExp(`DELETE FROM ${t}'`), `${t} not wiped before restore`);
     assert.match(backup, new RegExp(`_selectIfExists\\('${t}'\\)|SELECT \\* FROM ${t}`), `${t} missing from dump`);
-    assert.match(backup, new RegExp(`_bulkRestoreSchemaDriven\\('${t}'`), `${t} missing from restore`);
+    // scripts/full-backup.test.js restores each for real.
+    assert.ok(restored.includes(`'${t}'`), `${t} missing from restore`);
   }
 });
 

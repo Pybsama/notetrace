@@ -61,6 +61,7 @@
   import Profile                 from './Profile.svelte';
   import Sheet                   from '../components/ui/Sheet.svelte';
   import { foldText } from '../lib/search-text.js';
+  import { SETTING_LABELS, settingFound } from '../lib/setting-labels.js';
 
 
   // ── Route param → current section ──────────────────────────────────────
@@ -259,7 +260,9 @@
     if (HIDDEN_SETTINGS.has(key)) return false;
     if (!query) return true;
     if (key === currentSection) return true;
-    return (SECTION_KEYWORDS[key] || []).some(kw => kw.includes(query));
+    // The words on screen, in the app's language, then the English extras.
+    return settingFound([SECTION_META[key]?.titleKey, ...(SETTING_LABELS[key] || [])], query, $_)
+      || (SECTION_KEYWORDS[key] || []).some(kw => kw.includes(query));
   };
   // Rail "no matches" placeholder — set to true when the query is
   // non-empty AND every section keyword-map entry fails to match.
@@ -300,7 +303,9 @@
     const scope = document.querySelector('.subpage-view');
     if (!scope) return;
     const candidates = scope.querySelectorAll(
-      '.setting-label, .setting-desc, .sub-label, .setting-row'
+      '.setting-label, .setting-desc, .sub-label, .setting-row, .settings-group-heading, .form-label, '
+      + '.auto-bk-title, .auto-bk-label, .label-main, .row-label, .security-label, .editor-card-title, '
+      + '.um-role-label, .um-section-label, .merge-option-title, .support-row-title'
     );
     let hit = null;
     for (const el of candidates) {

@@ -345,7 +345,7 @@
     {#if !envLocks.ai}
     <div class="setting-divider"></div>
     <div class="setting-row stack">
-      <span class="setting-label">API Key</span>
+      <span class="setting-label">{$_('settings_trace_ct.api_key')}</span>
       <div class="key-row">
         {#if showKey}
           <input aria-label="API Key" class="input" type="text"

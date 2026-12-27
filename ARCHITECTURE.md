@@ -511,8 +511,16 @@ Connection changes it later.
 - **Sync orchestrator:** `src/lib/sync.js`. 30s background timer +
   visibilitychange resume hook. Server endpoints at
   `/api/sync/push` and `/api/sync/pull`
-- **Local backup:** `src/lib/local-backup.js` dumps the local SQLite
-  tables + base64-inlined images to a single file
+- **Local backup:** `src/lib/local-backup.js` writes every local table, the
+  settings in localStorage and the attached files to one zip. Keys, passwords,
+  the app lock and the backup schedule stay out (`src/lib/setting-backup.js`).
+  A restore is one transaction, and keeps those of the phone it runs on
+- **Portable JSON:** `src/lib/portable-json.js` exports and imports the same
+  file on the web, in Local mode and connected. An import adds to what is
+  there and skips notes it already has (`data-import.js`, one copy each for
+  the app and the server)
+- **Clear All Data / Settings:** `src/lib/clear-data.js`, with `clearAllData`
+  in `server/lib/notes.js` for the server's part
 - **Share sheet:** `ShareIntentPlugin.java` hands text shared from other
   apps to `src/lib/share-intent.js`, which opens a prefilled note. The
   PWA does the same through the manifest `share_target` and

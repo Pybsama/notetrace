@@ -87,7 +87,8 @@ async function _runAutoBackup() {
     await _writeBackupFile(filename, blob);
     await _pruneAutoBackups(parseInt(localBackupRetention.get(), 10) || 7);
     localBackupLastRun.set(new Date().toISOString());
-    localBackupLastError.set('');
+    // Saved, but not whole: said in Settings, by name.
+    localBackupLastError.set(blob.missed?.length ? `could not read ${blob.missed.join(', ')}` : '');
     console.log(`[local-backup] auto-backup saved: ${filename}`);
   } catch (e) {
     const msg = e?.message || String(e);

@@ -360,7 +360,7 @@
       <div class="setting-row" style="display:flex;flex-direction:column;align-items:stretch;gap:10px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
           <div>
-            <span class="setting-label">OIDC Providers (Single Sign-On)</span>
+            <span class="setting-label">{$_('settings_auth_extra.oidc_providers')}</span>
             <div class="setting-desc">Authentik, Keycloak, Pocket ID, Authelia, Auth0, Google, etc. Users sign in with their existing identity provider.</div>
           </div>
           <button class="btn btn-secondary" style="height:32px;font-size:12px;padding:0 12px;white-space:nowrap" on:click={startCreateProvider}>
@@ -458,19 +458,19 @@
               <input id="settings-auth-field-1" class="input" bind:value={oidcEditing.display_name} placeholder={oidcPreset.defaults.display_name || 'Authentik / Pocket ID / Google'} />
             </div>
             <div class="form-group">
-              <label class="form-label" for="settings-auth-field-2">Issuer URL *</label>
+              <label class="form-label" for="settings-auth-field-2">{$_('settings_auth_extra.issuer_url')} *</label>
               <input id="settings-auth-field-2" class="input" bind:value={oidcEditing.issuer_url} placeholder={oidcPreset.issuer_hint} autocomplete="url" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="settings-auth-field-3">Client ID *</label>
+              <label class="form-label" for="settings-auth-field-3">{$_('settings_auth_extra.client_id')} *</label>
               <input id="settings-auth-field-3" class="input" bind:value={oidcEditing.client_id} autocomplete="off" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="settings-auth-field-4">Client Secret {oidcEditing.id ? '(leave blank to keep existing)' : '*'}</label>
+              <label class="form-label" for="settings-auth-field-4">{$_('settings_auth_extra.client_secret')} {oidcEditing.id ? $_('settings_auth_extra.client_secret_keep') : '*'}</label>
               <input id="settings-auth-field-4" class="input" type="password" bind:value={oidcEditing.client_secret} autocomplete="off" />
             </div>
             <div class="form-group">
-              <span class="form-label">Redirect URIs *</span>
+              <span class="form-label">{$_('settings_auth_extra.redirect_uris')} *</span>
               {#each oidcEditing.redirect_uris as uri, i}
                 <div style="display:flex;gap:6px;margin-bottom:4px">
                   <input class="input" style="flex:1" bind:value={oidcEditing.redirect_uris[i]} placeholder="https://notetrace.app/api/auth/oidc/callback/{oidcEditing.id || ':providerId'}" />
@@ -496,14 +496,14 @@
             </div>
             <div class="setting-row" style="padding:0">
               <div>
-                <span class="setting-label">Auto-Link Existing Users (Verified Email)</span>
+                <span class="setting-label">{$_('settings_auth_extra.auto_link')}</span>
                 <div class="setting-desc">{@html $_('settings_auth_extra.auto_link_desc_html')}</div>
               </div>
               <Toggle checked={!!oidcEditing.auto_link_verified_email} on:change={e => oidcEditing.auto_link_verified_email = e.detail ? 1 : 0} />
             </div>
             <div class="setting-row" style="padding:0">
               <div>
-                <span class="setting-label">Auto-Register New Users</span>
+                <span class="setting-label">{$_('settings_auth_extra.auto_register')}</span>
                 <div class="setting-desc">Allow anyone with an account at this IdP to create a brand-new NoteTrace account on first sign-in. OFF = admin must invite first. Leave OFF for shared IdPs (Google, work SSO) unless you actually want blanket onboarding.</div>
               </div>
               <Toggle checked={!!oidcEditing.auto_register_new_users} on:change={e => oidcEditing.auto_register_new_users = e.detail ? 1 : 0} />
@@ -517,20 +517,20 @@
             </div>
             {#if !oidcPreset.hides?.includes('admin_group_claim')}
               <div class="form-group">
-                <label class="form-label" for="settings-auth-field-7">Admin Group Claim (Optional)</label>
+                <label class="form-label" for="settings-auth-field-7">{$_('settings_auth_extra.admin_group_claim')}</label>
                 <input id="settings-auth-field-7" class="input" bind:value={oidcEditing.admin_group_claim} placeholder="groups" />
                 <div class="text-3 text-sm">Name of the claim that lists user groups. Common: <code>groups</code>.</div>
               </div>
             {/if}
             {#if !oidcPreset.hides?.includes('admin_group_value')}
               <div class="form-group">
-                <label class="form-label" for="settings-auth-field-8">Admin Group Value (Optional)</label>
+                <label class="form-label" for="settings-auth-field-8">{$_('settings_auth_extra.admin_group_value')}</label>
                 <input id="settings-auth-field-8" class="input" bind:value={oidcEditing.admin_group_value} placeholder={$_('settings_auth_extra.admin_group_value_ph')} />
                 <div class="text-3 text-sm">If a user's groups claim contains this value, they're set to admin on each login.</div>
               </div>
             {/if}
             <div class="form-group">
-              <label class="form-label" for="settings-auth-field-9">Logo URL (Optional)</label>
+              <label class="form-label" for="settings-auth-field-9">{$_('settings_auth_extra.logo_url')}</label>
               <input id="settings-auth-field-9" class="input" bind:value={oidcEditing.logo_url} placeholder="https://…/authentik.png" />
             </div>
             <div style="display:flex;gap:8px;margin-top:8px">

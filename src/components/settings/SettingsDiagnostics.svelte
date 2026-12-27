@@ -124,7 +124,7 @@
          first thing to look at: a phone says "not a foldable", an opened one
          says "opened flat", and only a half-open one reports a crease. -->
     <div class="setting-row" style="flex-direction:column;align-items:flex-start;gap:4px">
-      <span class="setting-label">Foldable</span>
+      <span class="setting-label">{$_('settings_page.diag.foldable')}</span>
       <div class="setting-desc">
         {#if $fold && $fold.posture === 'flat'}
           Open flat. Hinge at {$fold.start}-{$fold.end}px, so columns can line up with it.

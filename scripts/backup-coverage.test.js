@@ -76,3 +76,9 @@ test('a portable export carries the notes and everything on them', () => {
     assert.ok(data.includes(`'${t}'`) || data.includes(`out.${t}`), `${t} is missing from the portable export`);
   }
 });
+
+test('the backup looks for pictures where the app keeps them, with UPLOADS_PATH set or not', () => {
+  for (const f of ['server/index.js', 'server/routes/upload.js', 'server/routes/full-backup.js']) {
+    assert.match(read(f), /= (?:path\.resolve\()?process\.env\.UPLOADS_PATH \|\| '\.\/uploads'\)?;/, f);
+  }
+});

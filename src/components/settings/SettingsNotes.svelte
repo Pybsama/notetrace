@@ -6,6 +6,8 @@
   import { linkPreviews, noteSort, labelOrder, keyboardShortcuts, cardDensity, swipeToArchive, tasksAllChecklists, watchNotes } from '../../stores/settings.js';
   import { onMount } from 'svelte';
   import { NoteApi } from '../../lib/api.js';
+  import { isNative, getServerUrl } from '../../lib/platform.js';
+  import { watchNoteId } from '../../lib/watch-relay.js';
   import { linkPreviewsAvailable } from '../../lib/link-preview.js';
   import ShortcutsHelp from '../notes/ShortcutsHelp.svelte';
   import { noteTemplates } from '../../stores/settings.js';
@@ -42,6 +44,8 @@
     try {
       const notes = await NoteApi.getNotes({ view: 'notes' });
       watchList = (Array.isArray(notes) ? notes : notes.notes || [])
+        .map(n => ({ ...n, id: watchNoteId(n, isNative && !!getServerUrl()) }))
+        .filter(n => n.id != null)
         .map(n => ({
           id: n.id,
           title: String(n.title || '').trim() || (n.kind === 'checklist' ? 'Untitled list' : 'Untitled note'),
