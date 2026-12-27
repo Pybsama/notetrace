@@ -2,7 +2,16 @@
 // jar and CapacitorHttp are the phone stand-in of native-cookies.test.js.
 export { CapacitorHttp, CapacitorCookies, Capacitor } from '../native-cookies/capacitor.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
-export const Filesystem = { readdir: async () => ({ files: [] }), stat: async () => { throw new Error('none'); }, readFile: async () => { throw new Error('none'); }, writeFile: async () => ({ uri: '' }), mkdir: async () => ({}), deleteFile: async () => ({}), getUri: async () => ({ uri: '' }) };
+// The app's files, for a test that keeps some: globalThis.__files, { path: base64 }.
+const held = path => { const f = globalThis.__files; if (!f || !(path in f)) throw new Error('none'); return f[path]; };
+export const Filesystem = {
+  readdir: async ({ path }) => ({ files: Object.keys(globalThis.__files || {}).filter(p => p.startsWith(path + '/')).map(p => ({ name: p.slice(path.length + 1) })) }),
+  stat: async ({ path }) => { held(path); return {}; },
+  readFile: async ({ path }) => ({ data: held(path) }),
+  writeFile: async ({ path, data }) => { if (globalThis.__files) globalThis.__files[path] = data; return { uri: '' }; },
+  mkdir: async () => ({}), deleteFile: async () => ({}),
+  getUri: async ({ path }) => ({ uri: globalThis.__files ? `file:///data/user/0/app/files/${path}` : '' }),
+};
 export const Directory = { Data: 'DATA', Cache: 'CACHE', Documents: 'DOCUMENTS' };
 export const Network = { getStatus: async () => ({ connected: true, connectionType: 'wifi' }), addListener: async () => ({ remove() {} }) };
 // InstallMarkerPlugin: a file a backup never copies (PHONE_DB.marker).

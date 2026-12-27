@@ -167,6 +167,10 @@ const _NoteApiHttp = {
     return { ...rest, img_url: serverMediaSource(imgUrl || img_url) || null };
   },
 
+  // Export JSON and Import JSON (lib/portable-json.js).
+  exportData()                   { return this.get('/api/data/export'); },
+  importData(file)               { return this.post('/api/data/import', file); },
+
   // Notes
   getNotes({ view = 'notes', label = null, q = '', kind = null } = {}) {
     const p = new URLSearchParams();
@@ -280,7 +284,7 @@ const _NoteApiWeb = isNative ? null : createOfflineApi(_NoteApiHttp);
 // straight to _NoteApiHttp so peer lists and User Management admin
 // views reflect the server.
 const SERVER_ONLY_METHODS = new Set([
-  'getUsersList', 'getAppConfig',
+  'getUsersList', 'getAppConfig', 'exportData', 'importData',
   'getMembers', 'addMember', 'updateMember', 'removeMember',
   'getPublicLink', 'createPublicLink', 'removePublicLink',
   // Imports run on the server (keeping original dates) and reach this

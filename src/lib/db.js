@@ -155,18 +155,6 @@ const DB = (() => {
       return moved;
     },
 
-    // ── Backup / restore ────────────────────────────────────────────────────
-    async exportAll() {
-      return {
-        settings: this.getAllSettings(),
-        exportedAt: new Date().toISOString(),
-      };
-    },
-    async importAll(data) {
-      if (data.settings && typeof data.settings === 'object') {
-        for (const [key, value] of Object.entries(data.settings)) this.setSetting(key, value);
-      }
-    },
     async clearAll() {
       const keys = [];
       for (let i = 0; i < localStorage.length; i++) {

@@ -91,7 +91,7 @@ router.use((req, res, next) => { res.set(FRAMING); next(); });
 // (full data export/import, full-history sync push). Registered BEFORE the
 // global parser so they win — by the time the global parser runs, req.body
 // is already populated and it short-circuits.
-router.use('/api/data/import', express.json({ limit: '25mb' }));
+router.use('/api/data/import', express.json({ limit: '64mb' }));
 router.use('/api/sync/push',   express.json({ limit: '25mb' }));
 router.use('/api/notes/import', express.json({ limit: '25mb' }));
 router.use('/api/ai/read-image', express.json({ limit: '12mb' }));
@@ -173,6 +173,9 @@ router.use('/uploads', express.static(uploadsPath, {
     if (uploadDisposition(path.basename(filePath)) === 'attachment') res.set('Content-Disposition', 'attachment');
   }
 }));
+// A picture that isn't there is not found, never the app's own page: a phone
+// keeps what it's sent as the picture, and wouldn't ask again.
+router.use('/uploads', (req, res) => res.status(404).end());
 
 // Proxy also before auth — used by Android WebView to load external images
 // (DuckDuckGo, Walmart, etc. block direct WebView requests)

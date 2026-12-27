@@ -620,7 +620,7 @@ export const NotesNative = {
     if (v.kind === 'checklist') {
       await _tombstoneItems(noteId, ts);
       const items = v.items_json ? JSON.parse(v.items_json) : [];
-      for (let i = 0; i < items.length; i++) await _upsertItem(noteId, { text: items[i].text, checked: items[i].checked, position: i + 1 }, ts);
+      for (let i = 0; i < items.length; i++) await _upsertItem(noteId, { text: items[i].text, checked: items[i].checked, position: i + 1, due_date: items[i].due_date, due_repeat: items[i].due_repeat, checked_at: items[i].checked_at ?? null }, ts);
     }
     return _note(noteId);
   },

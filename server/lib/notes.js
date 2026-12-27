@@ -373,6 +373,15 @@ function _cleanTz(v) {
   try { new Intl.DateTimeFormat('en-US', { timeZone: v }); return v; } catch { return null; }
 }
 
+/** A note's own fields as every write here cleans them, for an imported row. */
+export function cleanNoteRow(r) {
+  const reminder_at = _cleanReminderAt(r.reminder_at);
+  return {
+    ...r, title: _cleanTitle(r.title), body_md: _cleanBody(r.body_md), color: _cleanColor(r.color), reminder_at,
+    reminder_rrule: reminder_at ? _cleanRepeat(r.reminder_rrule) : null, reminder_tz: reminder_at ? _cleanTz(r.reminder_tz) : null,
+  };
+}
+
 // Items always carry the note owner's user_id, whoever adds them, so the
 // owner's queries and sync see every item on their note.
 /** A due date as YYYY-MM-DD, or null. */

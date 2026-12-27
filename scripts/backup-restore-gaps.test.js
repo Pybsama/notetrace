@@ -180,3 +180,22 @@ test('a share removed before the backup and made again since leaves the other pe
   await S.restore(filename);
   assert.ok((await pull('reader', cursor)).revoked_notes.includes(note), 'the restore takes the share back on the reader\'s devices');
 });
+
+test('an email not confirmed yet is still unconfirmed after a restore', { skip }, async () => {
+  const u = S.ids.writer;
+  const row = { user_id: u, email: 'new@example.com', previous_email: 'old@example.com', changed_at: 1767225600000 };
+  S.sql((d) => {
+    d.prepare('UPDATE users SET email = ? WHERE id = ?').run(row.email, u);
+    d.prepare('INSERT INTO user_email_changes (user_id, email, previous_email, changed_at) VALUES (@user_id, @email, @previous_email, @changed_at)').run(row);
+  });
+  const filename = await S.backup();
+  const held = () => S.sql((d) => d.prepare('SELECT * FROM user_email_changes').all());
+  S.sql((d) => d.prepare('DELETE FROM user_email_changes').run());
+  await S.restore(filename);
+  assert.deepEqual(held(), [row]);
+  await S.restore(filename);
+  assert.deepEqual(held(), [row], 'once');
+  // A backup from before it was kept has none, and still restores.
+  await S.uploadRestore(join(S.dir, 'backups', filename), (data) => { delete data.user_email_changes; });
+  assert.deepEqual(held(), []);
+});

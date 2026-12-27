@@ -1473,7 +1473,14 @@
       "exported":               "Exported",
       "backup_saved":           "Backup saved",
       "imported_reloading":     "Imported, reloading",
-      "imported":               "Imported"
+      "imported":               "Imported",
+      "imported_count": "{added, plural, =0 {No new notes to add.} one {# note added.} other {# notes added.}}{already, plural, =0 {} one { # was already here.} other { # were already here.}}",
+      "import_files_left": "{count, plural, one {# picture or file was left out.} other {# pictures and files were left out.}}",
+      "import_files_phone": "To bring them too, connect the phone they're on to this server.",
+      "import_in_trash": "{count, plural, one {# of them is in the Trash.} other {# of them are in the Trash.}}",
+      "imported_settings_only": "Settings imported. This file has no notes in it.",
+      "import_too_large": "This file is too big for the server or the proxy in front of it. Use Full Backup instead.",
+      "not_an_export": "This file isn't a NoteTrace export."
     },
     "full_backup":              "Full Backup",
     "auto_backup":              "Auto Backup",

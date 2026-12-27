@@ -23,6 +23,7 @@ const SERVER_SKIP = {
   notification_log: 'restoring it would re-fire or silence notifications',
   link_previews: 'a cache that refills itself',
   api_idempotency: 'public API retry answers, kept a day',
+  oidc_link_grants: 'a link in flight, good for minutes',
 };
 // Left out of the Android local backup on purpose.
 const LOCAL_SKIP = {
@@ -32,7 +33,8 @@ const LOCAL_SKIP = {
 };
 
 test('the server backup covers every table it should', () => {
-  const schema = read('server/db.js');
+  // Not all of them are made in db.js.
+  const schema = ['server/db.js', ...fs.readdirSync(path.join(root, 'server/lib')).filter(f => f.endsWith('.js')).map(f => `server/lib/${f}`)].map(read).join('\n');
   const backup = read('server/routes/full-backup.js');
   const dumped = new Set([...backup.matchAll(/^\s*([a-z_]+):\s+(?:db\.prepare\('SELECT \* FROM |_selectIfExists\(')/gm)].map(m => m[1]));
   for (const t of new Set(tablesIn(schema))) {

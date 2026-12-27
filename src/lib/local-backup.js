@@ -24,9 +24,10 @@
  * rewrites image paths if the platform reassigns file URIs.
  */
 
-import { isNative, getServerUrl } from './platform.js';
+import { isNative, getServerUrl, resolveAssetUrl } from './platform.js';
 import { getDb, LOCAL_USER_ID } from './db-native.js';
 import { Filesystem, Directory } from '@capacitor/filesystem';
+import { IMPORT_TABLES, exportTables, planImport } from './data-import.js';
 
 // Every table the local database has, less sync bookkeeping (sync_log,
 // sync_meta), which belongs to this device rather than to the data.
@@ -244,20 +245,7 @@ export async function importLocalSnapshot(snapshot) {
       }
     }
 
-    // Images — write each base64 blob back to Data/uploads.
-    if (snapshot.images && typeof snapshot.images === 'object') {
-      for (const [path, b64] of Object.entries(snapshot.images)) {
-        if (!path || !b64) continue;
-        try {
-          await Filesystem.writeFile({
-            path: path.replace(/^\/+/, ''),
-            data: b64,
-            directory: Directory.Data,
-            recursive: true,
-          });
-        } catch {}
-      }
-    }
+    await _writeUploads(snapshot.images);
 
     // Connected to a server: the backup's ids are kept only when it was made
     // from this same account there; otherwise its rows go up as new, once.
@@ -268,4 +256,60 @@ export async function importLocalSnapshot(snapshot) {
   }
   const as = await la.afterRestore(snapshot.account);
   return { ok: true, as };
+}
+
+// Images and files: write each base64 blob back to Data/uploads.
+async function _writeUploads(images, { keep = new Set() } = {}) {
+  if (!images || typeof images !== 'object') return;
+  for (const [path, b64] of Object.entries(images)) {
+    // Only ever a file in uploads: a backup can name any path.
+    if (!b64 || !UPLOAD_PATH.test(path) || keep.has(path.slice(8))) continue;
+    try { await Filesystem.writeFile({ path, data: b64, directory: Directory.Data, recursive: true }); } catch {}
+  }
+}
+const UPLOAD_PATH = /^uploads\/[^/\\]+$/;
+
+/**
+ * Import JSON in Local mode: the file is added to what's on the phone
+ * (lib/data-import.js), all of it or none of it, and nothing here is
+ * changed or removed. Replacing everything is Restore From ZIP. Takes a
+ * phone's own file or a server's. Settings are the caller's to apply.
+ * Returns { added, already, inTrash, files }, or null when it isn't an export.
+ */
+export async function importIntoLocal(data) {
+  if (!isNative) throw new Error('Local import is only available in the Android app');
+  const file = exportTables(data);
+  if (!file) return null;
+  const db = await getDb();
+  const existing = {}, nextId = {};
+  const seq = Object.fromEntries(((await db.query(`SELECT name, seq FROM sqlite_sequence`, []))?.values || []).map(r => [r.name, r.seq]));
+  for (const t of IMPORT_TABLES) {
+    existing[t] = await _selectAll(db, t);
+    nextId[t] = existing[t].reduce((n, r) => Math.max(n, r.id || 0), seq[t] || 0) + 1;
+  }
+  // A phone's own file brings its pictures and files; a server's only says
+  // where they were on that server.
+  const images = data.format === 'notetrace-local-snapshot' && data.images && typeof data.images === 'object' ? data.images : {};
+  let here = new Set();
+  try {
+    here = new Set((await Filesystem.readdir({ path: 'uploads', directory: Directory.Data })).files.map(f => (typeof f === 'string' ? f : f.name)));
+  } catch { /* none yet */ }
+  const { uri } = await Filesystem.getUri({ path: 'uploads/x', directory: Directory.Data });
+  const at = resolveAssetUrl(uri).slice(0, -1);
+  const keep = v => {
+    const name = v.split('?')[0].split('/').pop();
+    return UPLOAD_PATH.test(`uploads/${name}`) && (images[`uploads/${name}`] || here.has(name)) ? at + name : null;
+  };
+  const plan = planImport(file, { existing, nextId, keep, now: new Date().toISOString().replace('T', ' ').replace('Z', '') });
+
+  const writes = plan.inserts.map(({ table, row }) => {
+    const full = { ...row, ...(table === 'note_versions' ? {} : { user_id: LOCAL_USER_ID, sync_status: 'pending' }) };
+    const cols = Object.keys(full);
+    return { statement: `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, values: cols.map(c => full[c]) };
+  });
+  // Only the files of what's being added, and never over one that's here.
+  const wanted = new Set(plan.inserts.filter(i => i.table === 'note_attachments').flatMap(i => [i.row.url, i.row.preview_url]).filter(Boolean).map(v => `uploads/${v.split('/').pop()}`));
+  await _writeUploads(Object.fromEntries(Object.entries(images).filter(([p]) => wanted.has(p))), { keep: here });
+  if (writes.length) await db.executeSet(writes);
+  return { added: plan.added, already: plan.already, inTrash: plan.inTrash, files: plan.files };
 }

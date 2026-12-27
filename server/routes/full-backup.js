@@ -250,6 +250,7 @@ function dumpDatabase() {
     // are hashes.
     user_two_step:   db.prepare('SELECT * FROM user_two_step').all(),
     user_two_step_recovery: db.prepare('SELECT * FROM user_two_step_recovery').all(),
+    user_email_changes: db.prepare('SELECT * FROM user_email_changes').all(),
   };
 }
 
@@ -376,6 +377,14 @@ function restoreFromZip(zip) {
     `);
     for (const r of (data.user_two_step_recovery || []).filter(x => restoredUsers.has(x.user_id))) insRecovery.run({
       id: null, used_at: null, created_at: null, ...r,
+    });
+
+    // An email changed and not confirmed yet: without its row, the restored
+    // account's new address would count as confirmed.
+    db.prepare('DELETE FROM user_email_changes').run();
+    const insEmailChange = db.prepare(`INSERT OR IGNORE INTO user_email_changes (user_id, email, previous_email, changed_at) VALUES (@user_id, @email, @previous_email, @changed_at)`);
+    for (const c of (data.user_email_changes || []).filter(x => restoredUsers.has(x.user_id))) insEmailChange.run({
+      email: null, previous_email: null, changed_at: Date.now(), ...c,
     });
 
     // OIDC — restore only when target tables exist.

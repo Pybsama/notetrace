@@ -3,6 +3,9 @@ import db from '../db.js';
 import { wrap } from '../logger.js';
 import { requireAuth, userMgmtActive } from '../middleware/auth.js';
 import { isServerOnlyKey } from '../lib/server-only-keys.js';
+import { isSecretSetting } from '../lib/secret-settings.js';
+import { exportTables } from '../lib/data-import.js';
+import { importData } from '../lib/import-data.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -41,15 +44,16 @@ router.delete('/', wrap((req, res) => {
 
 router.get('/export', wrap((req, res) => {
   const u = uid(req);
-  const out = { exportedAt: new Date().toISOString() };
+  const out = { format: 'notetrace-export', version: 1, exportedAt: new Date().toISOString() };
 
   for (const t of [...TABLES, ...TABLES_SOFT_DELETE_EXTRA]) {
     out[t] = u == null
       ? db.prepare(`SELECT * FROM ${t} WHERE deleted_at IS NULL`).all()
       : db.prepare(`SELECT * FROM ${t} WHERE user_id = ? AND deleted_at IS NULL`).all(u);
   }
-  // Server-only settings (a linked app's token) stay on the server.
-  if (out.user_settings) out.user_settings = out.user_settings.filter(r => !isServerOnlyKey(r.key));
+  // The file is made to be passed on, so passwords, tokens and keys stay
+  // here (encrypted ones would mean nothing elsewhere anyway).
+  out.user_settings = out.user_settings.filter(r => !isSecretSetting(r.key) && !isServerOnlyKey(r.key));
 
   for (const t of TABLES_NOTE_CHILDREN) {
     out[t] = u == null
@@ -70,7 +74,18 @@ router.get('/export', wrap((req, res) => {
   // When each field last changed (field_times) is sync's bookkeeping: it
   // stays on the server.
   for (const rows of Object.values(out)) if (Array.isArray(rows)) for (const r of rows) delete r.field_times;
+  // A public link opens for anyone who has it, so it isn't in the file.
+  for (const r of out.notes) { delete r.share_token; delete r.client_key; }
   res.json(out);
+}));
+
+// An exported file, added to what the account has (lib/data-import.js).
+// Settings aren't taken here: the app that reads the file applies them, as
+// it does any other change of settings.
+router.post('/import', wrap((req, res) => {
+  const file = exportTables(req.body);
+  if (!file) return res.status(400).json({ error: 'Not a NoteTrace export', code: 'not_an_export' });
+  res.json({ ok: true, ...importData(file, uid(req)) });
 }));
 
 export default router;

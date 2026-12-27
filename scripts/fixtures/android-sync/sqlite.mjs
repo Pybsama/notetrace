@@ -69,6 +69,14 @@ function conn(name) {
       const r = db.prepare(firstStatement(db, String(sql).trim().endsWith(';') ? String(sql) : String(sql) + ';')).run(...norm(params));
       return { changes: { changes: Number(r.changes), lastId: Number(r.lastInsertRowid) } };
     },
+    // Several writes in one transaction: all of them, or none.
+    async executeSet(set) {
+      note('executeSet', `${set.length} statements`);
+      await trip();
+      let changes = 0;
+      db.transaction(() => { for (const { statement, values } of set) changes += db.prepare(statement).run(...norm(values)).changes; })();
+      return { changes: { changes } };
+    },
   };
 }
 

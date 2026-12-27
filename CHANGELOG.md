@@ -18,10 +18,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Switching text to a checklist also removes `•` bullets**, not just `-`, `*`, `+` and numbers.
 - **The web app and server run on current versions of their main components**, including Svelte 5.63, Vite 8, the note editor, the PDF viewer, Express, SQLite, the page router, email and single sign-on. The browsers and Android versions NoteTrace opens in stay the same.
 - **The Android and watch apps are built on current tools**: Capacitor 9, newer Android and Wear OS libraries, and a smaller database library that takes about 10 MB off the phone app. They still run on Android 8 and Wear OS 3 and up, and an update keeps your notes and settings.
+- **Import JSON adds to what you have, everywhere.** In the Android app used without a server it replaced everything on the phone. Now nothing is erased or changed: notes already here stay as they are, also if you've edited them since, so importing a file twice adds nothing the second time. To replace everything, use Restore From ZIP.
+- **Exported files leave out tokens, keys and public note links**, so a file is safer to pass on. Files the Android app saved before this can still hold them.
 - **The Strong password policy catches more easy passwords**, such as one made from your own name, or a date. It applies when someone chooses a new password; existing ones keep working.
 
 ### Fixed
 
+- **Export JSON saves your notes.** On a server, the file held only your settings, and Import JSON brought only settings back. It now holds your notes with their checklists, labels and earlier versions, your Trace chat and settings, and Import JSON adds them to any account or to the Android app without a server. Pictures and files aren't in it; Full Backup has those. **If you kept a JSON export as a backup, make a new one after updating.**
+- **An email address waiting to be confirmed is in the Full Backup.** After a restore, an address someone had just changed and not confirmed yet counted as confirmed. It now waits for confirmation as it did before.
+- **Restoring an earlier version of a checklist keeps its due dates in the Android app without a server.** They were lost, with their repeats.
+- **A picture that's no longer on the server is reported as missing.** The server answered with the app's own page, which a phone could keep as if it were the picture.
 - **Undoing a deleted item keeps the order you dragged.** The list went back to its earlier order on screen until you reopened the note.
 - **PDFs open on older browsers and Android phones.** Where the browser or Android's web view was a few versions behind, a PDF had no preview picture, couldn't be searched, and the viewer said it couldn't be shown.
 - **The microphone on the Capture a thought bar starts recording right away.** It opened the recorder and waited for a second click on Record.
